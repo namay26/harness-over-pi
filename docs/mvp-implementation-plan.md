@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: awaiting user approval before implementation.
+Status: approved by the user on 2026-11-29. Milestone 1 is implemented and awaiting review; later milestones have not started.
 
 ## Objective
 
@@ -70,6 +70,15 @@ Tool exposure reduces model context. Backend execution checks enforce permission
 ### Scope limit
 
 Native Pi tools only. No MCP support or external connector framework.
+
+### Implementation checkpoint
+
+- Capability registry, scoped grants, optional tool activation, and backend execution checks are integrated with Pi sessions.
+- Web search/fetch, bounded repository search, database schema inspection, and existing diagnostic tools use the foundation.
+- Validation: 212 tests pass, TypeScript checks pass, and a live public-page fetch succeeds.
+- Tests include a real Pi session without model calls, permission denials, cancellation, output bounds, web destination checks, and snapshot path restrictions.
+- Live Docker/Postgres and full app-building checks could not run because Docker is unavailable in the implementation environment. Database command behavior is covered with fakes; Tavily search is covered with mocked provider responses.
+- Builder shell network access remains coarse and is documented in the README; this is not a production multi-tenant security boundary.
 
 ## Milestone 2: Browser investigation and live review
 

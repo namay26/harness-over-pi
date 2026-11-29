@@ -21,7 +21,8 @@ const STARTER_FILES = [
 export function containerBash(dir: string, exec = compose): BashOperations {
   return {
     async exec(command, _cwd, { onData, signal, timeout }) {
-      const seconds = timeout ?? DEFAULT_TIMEOUT_S;
+      const seconds = Math.min(timeout ?? DEFAULT_TIMEOUT_S, DEFAULT_TIMEOUT_S);
+      if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("Shell timeout must be a positive number.");
       // The limit is enforced inside the container: killing the docker client would leave the process running.
       const { code } = await exec(
         dir, ["exec", "-T", "shell", "timeout", "-k", "5", String(seconds), "bash", "-c", command], { onData, signal });

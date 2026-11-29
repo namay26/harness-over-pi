@@ -31,6 +31,14 @@ function verifierWith(onRun: (dir: string, call: number) => void) {
 const write = (dir: string, body: string) => writeFileSync(join(dir, "e2e", "tests", "d1.spec.ts"), body);
 
 describe("verifier agent", () => {
+  it.each(["//169.254.169.254/latest", "/\\example.com", "/\n/example.com", "https://example.com"])(
+    "rejects snapshot navigation outside the preview: %s", async (path) => {
+      const v = verifierWith((dir) => write(dir, 'test("[D1] a")'));
+      await v.agents.writeTests({ spec: spec(), ids: ["D1"] });
+      const tool = v.options().customTools.find((tool) => tool.name === "page_snapshot")!;
+      await expect(tool.execute("id", { path }, undefined, undefined, {} as never)).rejects.toThrow("app-relative");
+    },
+  );
   it("can write only tests, has no shell, and starts fresh", async () => {
     const v = verifierWith((dir) => write(dir, 'test("[D1] a")'));
     await v.agents.writeTests({ spec: spec(), ids: ["D1"] });
@@ -38,7 +46,7 @@ describe("verifier agent", () => {
       role: "verifier", resume: false, root: v.dir,
       readable: [join(v.dir, "app"), join(v.dir, "e2e")], writable: [join(v.dir, "e2e", "tests")],
     });
-    expect(v.options().tools).toEqual(["read", "write", "edit", "page_snapshot", "app_logs", "db_query"]);
+    expect(v.options().tools).toEqual(["read", "write", "edit", "page_snapshot", "app_logs", "db_query", "db_schema"]);
     expect(v.prompts[0]).toContain("APP_SOURCE_MARKER");
     expect(v.prompts[0]).toContain("button 'Add'");
     expect(v.options().finished?.()).toBe(true);
@@ -64,10 +72,15 @@ describe("queryDatabase", () => {
   it("runs as the read-only role", async () => {
     let args: string[] = [];
     await queryDatabase("/p", "select 1", async (_d, a) => { args = a; return { code: 0, output: "1" }; });
-    expect(args).toEqual(["exec", "-T", "-e", "PGPASSWORD=reader", "db",
-      "psql", "-h", "127.0.0.1", "-U", "reader", "-d", "app_test", "-c", "select 1"]);
+    expect(args).toEqual(["exec", "-T", "-e", "PGPASSWORD=reader", "-e",
+      "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000 -c lock_timeout=1000", "db",
+      "psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "reader", "-d", "app_test", "-c", "select 1"]);
   });
   it("refuses psql commands, which can run a shell or switch user", async () => {
     await expect(queryDatabase("/p", "\\! id", async () => ({ code: 0, output: "" }))).rejects.toThrow("SQL only");
+  });
+  it("does not return SQL failures as successful tool results", async () => {
+    await expect(queryDatabase("/p", "drop table habits", async () => ({ code: 1, output: "permission denied" })))
+      .rejects.toThrow("permission denied");
   });
 });

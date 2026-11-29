@@ -2,19 +2,19 @@ import {
   createAgentSession, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition,
   DefaultResourceLoader, type ExtensionAPI, ModelRuntime, SessionManager, SettingsManager, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Budget, BudgetExhausted } from "../budget.ts";
 import { config, type Role } from "../config.ts";
-import { isAllowed } from "../sandbox/guard.ts";
+import { fileRefusal } from "../tools/files.ts";
+import { createToolRuntime } from "../tools/runtime.ts";
 import { RunLimits } from "./limits.ts";
 import { watchStall } from "./watchdog.ts";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const PI_HOME = join(REPO, ".pi-home");
-const FILE_TOOLS = ["read", "write", "edit", "grep", "find", "ls"];
-const NEEDS_PATH = ["read", "write", "edit"];
 
 export interface RoleSession {
   run(prompt: string): Promise<void>;
@@ -72,24 +72,10 @@ export function guardExtension(o: {
 }) {
   const limits = o.limits ?? new RunLimits(Number.POSITIVE_INFINITY);
 
-  /** Why a file call must be refused, if it must. */
-  function refusal(toolName: string, input: { path?: unknown }): string | undefined {
-    if (!FILE_TOOLS.includes(toolName)) return;
-    if (input.path === undefined && !NEEDS_PATH.includes(toolName)) return;
-    const inside = o.containerRoot;
-    if (inside && typeof input.path === "string" && (input.path === inside || input.path.startsWith(`${inside}/`))) {
-      input.path = `.${input.path.slice(inside.length)}`; // still checked below
-    }
-    const folders = ["write", "edit"].includes(toolName) ? o.writable : o.readable;
-    if (typeof input.path !== "string" || !isAllowed(input.path, o.root, folders)) {
-      return `Refused: ${String(input.path)} is outside the project folder you may use.`;
-    }
-  }
-
   return (pi: ExtensionAPI) => {
     pi.on("tool_call", (event) => {
       const input = event.input as { path?: unknown };
-      const reason = refusal(event.toolName, input);
+      const reason = event.toolName === "repo_search" ? undefined : fileRefusal(o, event.toolName, input);
       // Reading again or re-running a check is normal; the same write or any refusal repeated is a loop.
       const risky = reason !== undefined || ["write", "edit"].includes(event.toolName);
       const loop = risky && limits.isLoop(event.toolName, input, reason !== undefined);
@@ -182,10 +168,22 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   let capped = false;
   const limits = new RunLimits(config.maxRequestsPerRun[o.role]);
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
+  let activate = (_names: string[]) => {};
+  const runtime = createToolRuntime({
+    scope: {
+      role: o.role, project: o.projectDir, resource: o.root, run: randomUUID(),
+      environment: o.role === "verifier" ? "test" : "development",
+    },
+    access: o,
+    tools: [...rootedFileTools(o.tools, o.root, o.finished), ...o.customTools],
+    initialTools: o.tools,
+    onActiveTools: (names) => activate(names),
+    emit: (event) => appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`),
+  });
   const resourceLoader = new DefaultResourceLoader({
     cwd: home, agentDir: PI_HOME, settingsManager,
     noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
-    systemPrompt: o.systemPrompt,
+    systemPrompt: `${o.systemPrompt}\n\n${runtime.instructions}`,
     extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guardExtension({
       root: o.root, readable: o.readable, writable: o.writable, containerRoot: o.containerRoot, budget: o.budget, limits,
       onExhausted: (e) => { exhausted = e; }, onCapped: () => { capped = true; },
@@ -193,13 +191,13 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   });
   await resourceLoader.reload();
 
-  const customTools = [...rootedFileTools(o.tools, o.root, o.finished), ...o.customTools];
-
   const { session } = await createAgentSession({
     cwd: home, agentDir: PI_HOME, modelRuntime, model: model(config.models[o.role]),
-    settingsManager, resourceLoader, noTools: "builtin", tools: o.tools, customTools,
+    settingsManager, resourceLoader, noTools: "builtin", tools: runtime.definitions.map((tool) => tool.name), customTools: runtime.definitions,
     sessionManager: o.resume ? SessionManager.continueRecent(home, sessionDir) : SessionManager.create(home, sessionDir),
   });
+  activate = (names) => session.setActiveToolsByName(names);
+  activate(runtime.registry.activeNames());
 
   session.subscribe((event) => {
     if (event.type !== "tool_execution_start") return;

@@ -25,6 +25,11 @@ describe("containerBash", () => {
   it("reports a timeout the way pi expects", async () => {
     await expect(run(124, 3).result).rejects.toThrow("timeout:3");
   });
+  it("caps requested shell timeouts inside the container", async () => {
+    const { calls, result } = run(0, 3600);
+    await result;
+    expect(calls[0]).toContain("300");
+  });
 });
 
 /** A fake model that optionally writes a source file on each run. */

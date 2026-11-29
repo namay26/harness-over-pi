@@ -68,6 +68,8 @@ It has been run on Linux only.
    npm start -- habits
    ```
 
+For optional web search, add `TAVILY_API_KEY=...` to the harness `.env` and restart. Public documentation fetching works without a search key. Neither key is passed to generated app containers.
+
 The first build downloads the Docker images and the app's packages, so it takes longer than later ones.
 
 ## Using it
@@ -98,6 +100,29 @@ docker compose -p builder-habits down
 ```
 
 Add `-v` to also delete the app's database.
+
+## Tools and capabilities
+
+Each Pi session starts with its role's working tools and `request_capabilities`. Additional tools stay inactive until the agent requests their capability ID for the current task. Backend checks enforce grants independently of tool visibility.
+
+| Capability | Tools | Availability |
+|---|---|---|
+| `repository.inspect` | `repo_search` | All roles; searches permitted source with file and result limits |
+| `web.fetch` | `web_fetch` | All roles; public HTTP(S) text, readable HTML, bounded downloads |
+| `web.search` | `web_search` | All roles; requires operator-configured `TAVILY_API_KEY` |
+| `database.inspect` | `db_query`, `db_schema` | Verifier only; isolated test database, reader role, read-only default and server-side timeouts |
+| `app.diagnostics` | `app_logs`, verifier `page_snapshot` | Builder/verifier, restricted to their configured app services |
+| `app.edit` | `write`, `edit` | Builder only, within the app folder |
+| `tests.edit` | `write`, `edit` | Verifier only, within its test folder |
+| `sandbox.shell` | `bash` | Builder only, inside the development container |
+
+For example, an agent can call `request_capabilities` with `{"capabilities":["repository.inspect","web.fetch"]}`. Unknown, forbidden, unavailable, and expired grants are rejected. Requests grant all requested capabilities or none. Grants last one hour and are recreated when a role session is opened.
+
+The planner's repository search reads the app rather than harness state. Searches skip symlinks, hidden directory entries, installed packages, binary files, and oversized files. Public page fetching validates DNS and redirects, pins connections to validated addresses, and rejects private/reserved destinations and nonstandard ports. Web results are treated as untrusted reference material.
+
+`.builder/tools.jsonl` records scoped capability decisions and tool start/completion/failure events. These events omit arguments and outputs; Pi's normal session transcripts still contain its tool interactions.
+
+The builder's shell remains a coarse capability: it can run arbitrary commands and use the container's network, including its app database. The tool registry is not a network-egress firewall or a production multi-tenant sandbox. External connectors and connector OAuth remain deferred.
 
 ## Requests
 

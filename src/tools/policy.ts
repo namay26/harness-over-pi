@@ -1,0 +1,44 @@
+import type { Role } from "../config.ts";
+import type { Capability } from "./registry.ts";
+
+const ALL: Role[] = ["spec", "builder", "verifier"];
+
+export const CAPABILITIES: Record<string, Capability> = {
+  "spec.submit": capability("spec.submit", "Submit requirements or answer the user", ["spec"], ["write"]),
+  "files.read": capability("files.read", "Read permitted project files", ALL, ["read"]),
+  "app.edit": capability("app.edit", "Edit application files", ["builder"], ["write"]),
+  "tests.edit": capability("tests.edit", "Edit verification tests only", ["verifier"], ["write"]),
+  "sandbox.shell": capability("sandbox.shell", "Run commands in the development container", ["builder"], ["write", "external"], 310_000),
+  "app.diagnostics": capability("app.diagnostics", "Read application logs and accessible page content", ["builder", "verifier"], ["read"], 130_000),
+  "database.inspect": capability("database.inspect", "Inspect the isolated test database with read-only queries", ["verifier"], ["read"], 35_000),
+  "repository.inspect": capability("repository.inspect", "Search permitted project source and retrieve matching lines", ALL, ["read"]),
+  "web.search": capability("web.search", "Search public documentation using Tavily; requires TAVILY_API_KEY", ALL, ["read", "external"]),
+  "web.fetch": capability("web.fetch", "Fetch a public documentation page", ALL, ["read", "external"]),
+  "capabilities.request": capability("capabilities.request", "Request an eligible capability for this task", ALL, ["read"]),
+};
+
+// Define the MVP capability table with explicit role and environment restrictions.
+function capability(id: string, description: string, roles: Role[], effects: Capability["effects"], timeoutMs = 30_000): Capability {
+  return {
+    id, description, roles, effects, timeoutMs,
+    prerequisites: id === "web.search" ? ["TAVILY_API_KEY"] : [],
+    environments: id === "database.inspect" || id === "tests.edit" ? ["test"] : ["development", "test"],
+    cost: id.startsWith("web.") ? "medium" : "low",
+  };
+}
+
+// Resolve known tools to capabilities; unknown tools fail closed.
+export function capabilityForTool(name: string, role: Role): Capability {
+  const ids: Record<string, string> = {
+    submit_spec: "spec.submit", reply_only: "spec.submit", read: "files.read",
+    write: role === "verifier" ? "tests.edit" : "app.edit",
+    edit: role === "verifier" ? "tests.edit" : "app.edit",
+    bash: "sandbox.shell", app_logs: "app.diagnostics", page_snapshot: "app.diagnostics",
+    db_query: "database.inspect", db_schema: "database.inspect",
+    repo_search: "repository.inspect", web_search: "web.search", web_fetch: "web.fetch",
+    request_capabilities: "capabilities.request",
+  };
+  const found = CAPABILITIES[ids[name] ?? ""];
+  if (!found) throw new Error(`Tool has no capability policy: ${name}`);
+  return found;
+}

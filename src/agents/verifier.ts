@@ -5,7 +5,8 @@ import { Type } from "typebox";
 import type { Budget } from "../budget.ts";
 import { hashFolder, listFiles } from "../files.ts";
 import { compose } from "../sandbox/docker.ts";
-import { resetTestApp, TEST_DB, TEST_SERVICE } from "../sandbox/testApp.ts";
+import { resetTestApp, TEST_SERVICE } from "../sandbox/testApp.ts";
+import { createDatabaseTools } from "../tools/database.ts";
 import { ensureTestPackages, missingTests } from "../verify/runner.ts";
 import { createRoleSession, type RoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks, textResult } from "./shared.ts";
@@ -13,17 +14,13 @@ import type { Agents } from "./types.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/verifier.md", import.meta.url), "utf8");
 const MAX_SOURCE_CHARS = 60_000;
-
-/** Backslash commands are refused because psql can use them to run a shell or switch user. */
-export async function queryDatabase(dir: string, sql: string, exec = compose): Promise<string> {
-  if (sql.includes("\\")) throw new Error("SQL only: backslashes are not allowed.");
-  const { output } = await exec(dir, ["exec", "-T", "-e", "PGPASSWORD=reader", "db",
-    "psql", "-h", "127.0.0.1", "-U", "reader", "-d", TEST_DB, "-c", sql], { timeoutMs: 30_000 });
-  return output.slice(-6000);
-}
+export { queryDatabase } from "../tools/database.ts";
 
 async function snapshotPage(dir: string, path: string, exec = compose): Promise<string> {
-  if (!path.startsWith("/")) throw new Error('Give a path that starts with "/".');
+  const base = new URL("http://preview.local");
+  if (!path.startsWith("/") || path.includes("\\") || new URL(path, base).origin !== base.origin) {
+    throw new Error("Give an app-relative path on the preview origin.");
+  }
   await ensureTestPackages(dir, exec);
   const { output } = await exec(dir, ["run", "--rm", "-T", "e2e", "node", "snapshot.mjs", path], { timeoutMs: 120_000 });
   return output.slice(-8000);
@@ -51,19 +48,13 @@ export function createVerifierAgent(o: {
   const tools = [
     defineTool({
       name: "page_snapshot", label: "Page snapshot", description: "Show the accessible content of an app page.",
-      parameters: Type.Object({ path: Type.String({ description: 'For example "/"' }) }),
+      parameters: Type.Object({ path: Type.String({ minLength: 1, maxLength: 2000, description: 'For example "/"' }) }),
       async execute(_id, { path }) {
         return textResult(await snapshotPage(projectDir, path, exec));
       },
     }),
     appLogsTool(projectDir, exec, TEST_SERVICE),
-    defineTool({
-      name: "db_query", label: "Database query", description: "Run one read-only SQL query.",
-      parameters: Type.Object({ sql: Type.String() }),
-      async execute(_id, { sql }) {
-        return textResult(await queryDatabase(projectDir, sql, exec));
-      },
-    }),
+    ...createDatabaseTools(projectDir, exec),
   ];
 
   async function withSession<T>(work: (session: RoleSession) => Promise<T>, finished?: () => boolean): Promise<T> {
