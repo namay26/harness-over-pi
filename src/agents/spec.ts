@@ -9,6 +9,8 @@ import type { Spec } from "../types.ts";
 import { createRoleSession, runUntilTool } from "./session.ts";
 import { textResult } from "./shared.ts";
 import type { Agents, SpecTurn } from "./types.ts";
+import { ReferenceStore, referenceContext } from "../references/store.ts";
+import { validateReferenceSources } from "../references/sources.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/spec.md", import.meta.url), "utf8");
 const MAX_INVALID = 3;
@@ -19,6 +21,7 @@ export function createSpecAgent(o: {
   createSession?: typeof createRoleSession;
 }): Agents["spec"] {
   return async ({ messages, previous }) => {
+    const references = new ReferenceStore(o.projectDir);
     let turn: SpecTurn | undefined;
     let problems: string[] = [];
     let invalid = 0;
@@ -27,7 +30,7 @@ export function createSpecAgent(o: {
       parameters: SpecSchema,
       async execute(_id, params) {
         const spec = params as Spec;
-        problems = validateSpec(spec, previous ?? undefined);
+        problems = [...validateSpec(spec, previous ?? undefined), ...validateReferenceSources(spec, references)];
         if (problems.length > 0) {
           // Stop a model that cannot get it right from burning the daily requests.
           if (++invalid >= MAX_INVALID) return { ...textResult("Giving up."), isError: true, terminate: true };
@@ -58,6 +61,7 @@ export function createSpecAgent(o: {
         "Everything the user has said, oldest first:",
         ...messages.map((m, i) => `<message n="${i + 1}">\n${m}\n</message>`),
         previous ? `The approved spec so far:\n${JSON.stringify(previous, null, 2)}` : "There is no spec yet.",
+        referenceContext(references, messages.slice(-3).join("\n")),
       ].join("\n\n");
       const answered = () => {
         if (invalid >= MAX_INVALID) throw new Error(`The model kept sending an invalid spec: ${problems.join("; ")}`);

@@ -171,6 +171,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   const limits = new RunLimits(config.maxRequestsPerRun[o.role]);
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   let activate = (_names: string[]) => {};
+  let supportsImages = () => model(config.models[o.role]).input.includes("image");
   const runtime = createToolRuntime({
     scope: {
       role: o.role, project: o.projectDir, resource: o.root, run: randomUUID(),
@@ -180,6 +181,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     tools: [...rootedFileTools(o.tools, o.root, o.finished), ...o.customTools],
     initialTools: o.tools,
     onActiveTools: (names) => activate(names),
+    supportsImages: () => supportsImages(),
     emit: (event) => {
       appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
       o.onEvent?.(event);
@@ -202,6 +204,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     sessionManager: o.resume ? SessionManager.continueRecent(home, sessionDir) : SessionManager.create(home, sessionDir),
   });
   activate = (names) => session.setActiveToolsByName(names);
+  supportsImages = () => session.model?.input.includes("image") ?? false;
   activate(runtime.registry.activeNames());
 
   session.subscribe((event) => {

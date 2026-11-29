@@ -10,7 +10,10 @@ const closers: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of closers.splice(0)) await close(); });
 
 // Start a real loopback server around a fake store to test HTTP behavior.
-async function setup() {
+async function setup(
+  references?: Parameters<typeof startReviewServer>[0]["references"],
+  onReferenceImported?: Parameters<typeof startReviewServer>[0]["onReferenceImported"],
+) {
   const projectDir = mkdtempSync(join(tmpdir(), "review-http-"));
   const dir = join(projectDir, ".builder", "screenshots");
   mkdirSync(dir, { recursive: true });
@@ -28,7 +31,7 @@ async function setup() {
     queueFeedback,
     restore,
   };
-  const server = await startReviewServer({ store, projectDir, port: 0 });
+  const server = await startReviewServer({ store, projectDir, port: 0, references, onReferenceImported });
   closers.push(server.close);
   const post = (path: string, data: unknown, origin = server.url) => fetch(`${server.url}${path}`, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(data),
@@ -128,5 +131,69 @@ describe("local review HTTP server", () => {
     expect(update).toContain('"message":"changed"');
     abort.abort();
     await reader.cancel().catch(() => {});
+  });
+
+  it("imports local file bytes while busy and lists references without starting a build", async () => {
+    const reference = {
+      id: "ref-1", name: "requirements.md", kind: "text" as const, mimeType: "text/markdown",
+      hash: "content-hash", importedAt: new Date().toISOString(), sections: 1,
+    };
+    const references = { list: vi.fn(() => [reference]), import: vi.fn(async () => reference) };
+    const imported = vi.fn();
+    const server = await setup(references, imported);
+    server.state.busy = true;
+    const response = await server.post("/references", { name: reference.name, data: Buffer.from("Build a notes app").toString("base64") });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ reference });
+    expect(references.import).toHaveBeenCalledWith(reference.name, Buffer.from("Build a notes app"));
+    expect(imported).toHaveBeenCalledWith(reference);
+    expect(server.queueFeedback).not.toHaveBeenCalled();
+    expect(server.restore).not.toHaveBeenCalled();
+    expect(await (await fetch(`${server.url}/api/references`)).json()).toEqual({ references: [reference] });
+    const html = await (await fetch(server.url)).text();
+    expect(html).toContain('accept=".md,.txt,.pdf,.png,.jpg,.jpeg,.webp"');
+    expect(html).toContain("Importing does not start a build.");
+    expect(html).not.toContain("innerHTML");
+  });
+
+  it("reports disabled reference imports clearly", async () => {
+    const server = await setup();
+    expect((await fetch(`${server.url}/api/references`)).status).toBe(503);
+    expect((await server.post("/references", { name: "notes.txt", data: "YQ==" })).status).toBe(503);
+  });
+
+  it("rejects malformed base64 and local path or URL inputs", async () => {
+    const references = { list: vi.fn(() => []), import: vi.fn() };
+    const server = await setup(references);
+    for (const value of [
+      { name: "notes.txt", data: "not valid base64" }, { name: "notes.txt", data: "YR==" },
+      { name: "notes.txt", data: "YQ" }, { name: "notes.txt", data: "" },
+      { name: "../notes.txt", data: "YQ==" }, { name: "https://example.com/spec.md", data: "YQ==" },
+      { name: "notes.txt", data: "YQ==", path: "/tmp/private" },
+      { name: "n".repeat(256), data: "YQ==" },
+    ]) expect((await server.post("/references", value)).status).toBe(400);
+    expect(references.import).not.toHaveBeenCalled();
+  });
+
+  it("bounds reference JSON and decoded file sizes without loosening feedback limits", async () => {
+    const references = { list: vi.fn(() => []), import: vi.fn() };
+    const server = await setup(references);
+    const overLimit = Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64");
+    expect((await server.post("/references", { name: "large.pdf", data: overLimit })).status).toBe(413);
+    expect((await server.post("/references", { name: "large.pdf", data: "x".repeat(7 * 1024 * 1024) })).status).toBe(413);
+    expect((await server.post("/feedback", { text: "x".repeat(9000) })).status).toBe(413);
+    expect(references.import).not.toHaveBeenCalled();
+  });
+
+  it("retains reference mutation origin protection and surfaces importer errors", async () => {
+    const references = { list: vi.fn(() => []), import: vi.fn(async () => { throw new Error("PDF contains no readable text."); }) };
+    const imported = vi.fn();
+    const server = await setup(references, imported);
+    expect((await server.post("/references", { name: "scan.pdf", data: "YQ==" }, "https://attacker.example")).status).toBe(403);
+    expect(references.import).not.toHaveBeenCalled();
+    const response = await server.post("/references", { name: "scan.pdf", data: "YQ==" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "PDF contains no readable text." });
+    expect(imported).not.toHaveBeenCalled();
   });
 });

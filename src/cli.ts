@@ -22,6 +22,7 @@ import { startReviewServer } from "./review/server.ts";
 import { PreviewSupervisor } from "./preview/supervisor.ts";
 import { captureSource } from "./preview/source.ts";
 import { prepareBackend } from "./backend/recipes.ts";
+import { ReferenceStore, importReferencePath } from "./references/store.ts";
 
 if (!process.env.OPENROUTER_API_KEY) {
   console.error("OPENROUTER_API_KEY is not set. Put it in .env and start with: npm start -- <project>");
@@ -32,9 +33,13 @@ const { dir } = createProject(process.argv[2] ?? "app");
 const budget = new Budget(resolve("workspaces", ".usage.json"), config.dailyRequestLimit);
 const activity = new ProjectActivity(dir);
 const preview = new PreviewSupervisor({ dir, activity });
+const references = new ReferenceStore(dir);
 const reviewPort = Number(process.env.REVIEW_PORT ?? 3030);
 if (!Number.isInteger(reviewPort) || reviewPort < 1024 || reviewPort > 65535) throw new Error("REVIEW_PORT must be between 1024 and 65535.");
-const review = await startReviewServer({ store: activity, projectDir: dir, port: reviewPort });
+const review = await startReviewServer({
+  store: activity, projectDir: dir, port: reviewPort, references,
+  onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
+});
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 let answer: ((text: string | null) => void) | undefined;
 let inputClosed = false;
@@ -88,6 +93,19 @@ const used = () => `${budget.used()}/${budget.limit} model requests used today`;
 // Serialize CLI messages and browser feedback through the existing approval pipeline.
 async function execute(message: string): Promise<void> {
   try {
+    if (message.trim() === "/import") throw new Error("Usage: /import <local file path>");
+    if (message.trim().startsWith("/import ")) {
+      let path = message.trim().slice("/import ".length).trim();
+      if ((path.startsWith('"') && path.endsWith('"')) || (path.startsWith("'") && path.endsWith("'"))) path = path.slice(1, -1);
+      const imported = await importReferencePath(references, path);
+      ui.say(`Imported ${imported.id}: ${imported.name} (${imported.kind}). Ask in your next prompt to use this reference.`);
+      activity.publish({ type: "reference.imported", message: `${imported.id}: ${imported.name}` });
+      return;
+    }
+    if (message.trim() === "/references") {
+      ui.say(references.list().map((reference) => `${reference.id}: ${reference.name} (${reference.kind})`).join("\n") || "No references imported. Use /import <local path> or the review page.");
+      return;
+    }
     if (message.trim() === "/status") {
       const state = loadState(dir);
       const spec = loadSpec(dir);
@@ -115,14 +133,14 @@ async function execute(message: string): Promise<void> {
     ui.say(`Error: ${detail}`);
     activity.publish({ type: "task.failed", message: detail });
   } finally {
-    if (loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
+    if (!message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
     console.log(`\n(${used()})\n> `);
   }
 }
 
 const queue = new ProjectQueue(activity, execute);
 console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-console.log("Describe the app. Commands: continue, /status, /preview, /exit. Browser feedback is queued; approvals stay in this terminal.");
+console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /exit. Browser feedback is queued; approvals stay in this terminal.");
 if (loadState(dir).specVersion > 0) preview.observe();
 queue.wake();
 

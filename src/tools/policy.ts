@@ -17,6 +17,8 @@ export const CAPABILITIES: Record<string, Capability> = {
   "web.search": capability("web.search", "Search public documentation using Tavily; requires TAVILY_API_KEY", ALL, ["read", "external"]),
   "web.fetch": capability("web.fetch", "Fetch a public documentation page", ALL, ["read", "external"]),
   "capabilities.request": capability("capabilities.request", "Request an eligible capability for this task", ALL, ["read"]),
+  "references.inspect": capability("references.inspect", "Read imported project document context", ALL, ["read"]),
+  "references.image": capability("references.image", "Inspect imported design images with an image-capable model", ALL, ["read"]),
 };
 
 // Define the MVP capability table with explicit role and environment restrictions.
@@ -42,6 +44,8 @@ export function capabilityForTool(name: string, role: Role): Capability {
     preview_start: "preview.manage",
     browser_open: "browser.interact", browser_click: "browser.interact", browser_fill: "browser.interact",
     browser_inspect: "browser.interact", browser_screenshot: "browser.interact",
+    reference_list: "references.inspect", reference_search: "references.inspect", reference_read: "references.inspect",
+    reference_image: "references.image",
   };
   const found = CAPABILITIES[ids[name] ?? ""];
   if (!found) throw new Error(`Tool has no capability policy: ${name}`);

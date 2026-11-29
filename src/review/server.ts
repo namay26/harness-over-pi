@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
+import type { ReferenceStore, ReferenceSummary } from "../references/store.ts";
 import type { ReviewStore } from "./activity.ts";
 import { reviewPage } from "./page.ts";
 
@@ -9,6 +10,8 @@ interface Options {
   store: ReviewStore;
   projectDir: string;
   port?: number;
+  references?: Pick<ReferenceStore, "list" | "import">;
+  onReferenceImported?: (reference: ReferenceSummary) => void;
 }
 
 class HttpError extends Error {
@@ -16,7 +19,7 @@ class HttpError extends Error {
 }
 
 // Read bounded JSON without closing the response before a validation error can be sent.
-function readJson(req: IncomingMessage): Promise<unknown> {
+function readJson(req: IncomingMessage, maxBytes = 8192): Promise<unknown> {
   if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
     throw new HttpError(415, "Use application/json.");
   }
@@ -27,9 +30,9 @@ function readJson(req: IncomingMessage): Promise<unknown> {
     req.on("data", (chunk: Buffer) => {
       if (failed) return;
       bytes += chunk.length;
-      if (bytes > 8192) {
+      if (bytes > maxBytes) {
         failed = true;
-        reject(new HttpError(413, "Request body exceeds 8 KB."));
+        reject(new HttpError(413, `Request body exceeds ${maxBytes} bytes.`));
       } else chunks.push(chunk);
     });
     req.on("end", () => {
@@ -66,7 +69,7 @@ async function screenshot(projectDir: string, name: string, res: ServerResponse)
 }
 
 // Start the local review UI and its feedback and event endpoints.
-export async function startReviewServer({ store, projectDir, port = 3030 }: Options): Promise<{ url: string; close(): Promise<void> }> {
+export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported }: Options): Promise<{ url: string; close(): Promise<void> }> {
   const streams = new Set<ServerResponse>();
   let boundPort = port;
   const server = createServer((req, res) => {
@@ -86,6 +89,9 @@ export async function startReviewServer({ store, projectDir, port = 3030 }: Opti
         res.end(reviewPage);
       } else if (req.method === "GET" && url.pathname === "/api/state") {
         json(res, 200, store.snapshot());
+      } else if (req.method === "GET" && url.pathname === "/api/references") {
+        if (!references) throw new HttpError(503, "Reference imports are unavailable.");
+        json(res, 200, { references: references.list() });
       } else if (req.method === "GET" && url.pathname === "/events") {
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
         streams.add(res);
@@ -104,6 +110,26 @@ export async function startReviewServer({ store, projectDir, port = 3030 }: Opti
         const text = value && typeof value === "object" && "text" in value ? value.text : undefined;
         if (typeof text !== "string" || !text.trim() || text.length > 4000) throw new HttpError(400, "Feedback must contain 1–4000 characters.");
         json(res, 202, { queued: store.queueFeedback(text.trim()) });
+      } else if (req.method === "POST" && url.pathname === "/references") {
+        if (!references) throw new HttpError(503, "Reference imports are unavailable.");
+        const value = await readJson(req, 7 * 1024 * 1024);
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "Provide a filename and base64 file data.");
+        const input = value as Record<string, unknown>;
+        if (Object.keys(input).some((key) => key !== "name" && key !== "data")
+          || typeof input.name !== "string" || !input.name.trim() || input.name.length > 200
+          || /[\\/\x00-\x1f\x7f]/.test(input.name) || typeof input.data !== "string" || !input.data) {
+          throw new HttpError(400, "Provide a filename and base64 file data; paths and URLs are not accepted.");
+        }
+        if (input.data.length > Math.ceil(5 * 1024 * 1024 / 3) * 4) throw new HttpError(413, "Reference file exceeds 5 MB.");
+        if (input.data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.data)) {
+          throw new HttpError(400, "File data must use valid base64 encoding.");
+        }
+        const data = Buffer.from(input.data, "base64");
+        if (data.toString("base64") !== input.data) throw new HttpError(400, "File data must use valid base64 encoding.");
+        if (data.byteLength > 5 * 1024 * 1024) throw new HttpError(413, "Reference file exceeds 5 MB.");
+        const reference = await references.import(input.name.trim(), data);
+        onReferenceImported?.(reference);
+        json(res, 201, { reference });
       } else if (req.method === "POST" && url.pathname === "/restore") {
         await readJson(req);
         if (store.snapshot().busy) throw new HttpError(409, "Wait for the active build before restoring.");

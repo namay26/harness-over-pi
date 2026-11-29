@@ -20,6 +20,11 @@ export const SpecSchema = Type.Object({
     does: Type.String(),
     source: StringEnum(["said", "asked", "assumed"] as const),
     check: Type.String({ description: "What a browser can do and observe to prove it works" }),
+    sources: Type.Optional(Type.Array(Type.Object({
+      referenceId: Type.String({ pattern: "^ref_[a-f0-9]{24}$" }),
+      locator: Type.String({ minLength: 1, maxLength: 200 }),
+      quote: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+    }), { maxItems: 5, description: "Cite imported documents using exact section quotes. Images use locator image with no text quote." })),
   })),
   notBuilding: Type.Array(Type.String()),
   constraints: Type.Array(Type.String()),

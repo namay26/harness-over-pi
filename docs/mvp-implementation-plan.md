@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestones 1 and 2 were reviewed; Milestone 3 is implemented and awaiting review. Milestone 4 and later have not started.
+Status: approved by the user on 2026-11-29. Milestones 1–3 were reviewed; Milestone 4 is implemented and awaiting review. Milestone 5 and later have not started.
 
 ## Objective
 
@@ -203,6 +203,15 @@ Keep third-party services explicitly unsupported or stubbed until connectors are
 ### Scope limit
 
 Local imports only. Scanned-PDF OCR, connected document services, Figma integration, external connectors, and connector OAuth are deferred.
+
+### Implementation checkpoint
+
+- Added CLI and review-page imports for UTF-8 Markdown/text, text PDFs, PNG, JPEG and WebP. Originals and extracted sections are stored outside app source with stable content/format IDs.
+- Added bounded keyword retrieval, document read/search tools, line/page locators, validated requirement citations, and citation-only updates without application rebuilds.
+- Added image tools gated by the active Pi model's image-input support, including checks after model switches. Imported instructions cannot grant capabilities.
+- Added clear format, size, image-dimension, encrypted-PDF and scanned-PDF/OCR errors. PDF parsing is isolated in a local time/resource-bounded worker using pinned unpdf 2.2.3.
+- Validation: 324 tests and TypeScript checks pass. Real Chromium checks passed document/PDF/image imports, reference persistence, scanned/unsupported errors, CSRF rejection, and no automatic build on import. Real Pi-session tests verified image payload delivery and capability gating without model API calls.
+- A full model-driven design-to-app build was not exercised. Docker-backed app generation and actual vision-provider behavior remain separate live integration checks; no connectors or OAuth were added.
 
 ## Milestone 5: Durable runs and deployment
 

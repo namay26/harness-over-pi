@@ -11,6 +11,7 @@ import type { ToolEvent } from "../tools/registry.ts";
 import { createRoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks } from "./shared.ts";
 import type { Agents } from "./types.ts";
+import { ReferenceStore, referenceContext } from "../references/store.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/builder.md", import.meta.url), "utf8");
 const DEFAULT_TIMEOUT_S = 300;
@@ -72,7 +73,9 @@ export function createBuilderAgent(o: {
     });
     /** Runs a task and insists that it changes the app, so "done" is never just a claim. */
     const mustChange = async (task: string, before: string) => {
-      await session.run(task);
+      const referenceIds = [...new Set(spec.deliverables.flatMap((deliverable) => deliverable.sources?.map((source) => source.referenceId) ?? []))];
+      const context = referenceContext(new ReferenceStore(o.projectDir), `${spec.idea}\n${changes ?? ""}`, referenceIds);
+      await session.run(`${task}\n\n${context}`);
       if (appHash() !== before) return;
       await session.run("You have not changed any file. Make the change now using the write and edit tools.");
       if (appHash() === before) throw new Error("The builder finished without changing the app. Try again or change the model.");

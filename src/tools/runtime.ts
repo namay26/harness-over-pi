@@ -5,6 +5,8 @@ import { fileRefusal, repositoryTool, type FileAccess } from "./files.ts";
 import { capabilityForTool } from "./policy.ts";
 import { ToolRegistry, type ToolEvent, type ToolScope } from "./registry.ts";
 import { createWebTools } from "./web.ts";
+import { createReferenceTools } from "./references.ts";
+import { ReferenceStore } from "../references/store.ts";
 
 interface RuntimeOptions {
   scope: ToolScope;
@@ -13,6 +15,7 @@ interface RuntimeOptions {
   initialTools: string[];
   onActiveTools: (names: string[]) => void;
   emit?: (event: ToolEvent) => void;
+  supportsImages?: () => boolean;
 }
 
 // Assemble a role-scoped registry and activate additional eligible capabilities on request.
@@ -33,13 +36,16 @@ export function createToolRuntime(o: RuntimeOptions) {
       return { content: [{ type: "text" as const, text: `Active tools: ${names.join(", ")}` }], details: {} };
     },
   });
-  const tools = [...o.tools, repositoryTool(repositoryAccess), ...createWebTools(), request];
+  const supportsImages = o.supportsImages ?? (() => false);
+  const tools = [...o.tools, repositoryTool(repositoryAccess), ...createWebTools(),
+    ...createReferenceTools(new ReferenceStore(o.scope.project), supportsImages), request];
   for (const tool of tools) {
     registry.register({
       tool,
       capability: capabilityForTool(tool.name, o.scope.role),
       available: tool.name === "web_search" ? () => process.env.TAVILY_API_KEY?.trim()
-        ? undefined : "Web search unavailable: set TAVILY_API_KEY in the harness environment and retry." : undefined,
+        ? undefined : "Web search unavailable: set TAVILY_API_KEY in the harness environment and retry."
+        : tool.name === "reference_image" ? () => supportsImages() ? undefined : "Active model does not support image input; configure an image-capable model." : undefined,
       authorize: (params) => {
         const refusal = fileRefusal(tool.name === "repo_search" ? repositoryAccess : o.access, tool.name, params);
         if (refusal) throw new Error(refusal);

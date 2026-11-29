@@ -8,7 +8,7 @@ export function describeSpec(spec: Spec): string {
   return [
     `Idea: ${spec.idea}`,
     "Deliverables:",
-    ...spec.deliverables.map((d) => `- ${d.id}: ${d.does}\n  check: ${d.check}`),
+    ...spec.deliverables.map((d) => `- ${d.id}: ${d.does}\n  check: ${d.check}${(d.sources ?? []).map((source) => `\n  source: ${source.referenceId} / ${source.locator}${source.quote ? ` / ${JSON.stringify(source.quote)}` : ""}`).join("")}`),
     `Decisions: ${spec.areas.map((a) => `${a.area}: ${a.guess}`).join("; ")}`,
     `People sign in: ${spec.needsAccounts ? "yes" : "no"}`,
     ...describeBackend(spec),

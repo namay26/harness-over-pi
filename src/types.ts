@@ -17,6 +17,7 @@ export interface Deliverable {
   does: string;
   source: "said" | "asked" | "assumed";
   check: string;
+  sources?: { referenceId: string; locator: string; quote?: string }[];
 }
 
 export interface Spec {

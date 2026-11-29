@@ -34,6 +34,7 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
+| Local document/design references | Implemented; Chromium import flow, PDF extraction, source citations and model image-capability checks tested |
 
 Known limits:
 
@@ -84,6 +85,8 @@ At the `>` prompt, describe your app, for example `build me a habit tracker`. Pr
 | `continue` | Resumes a run that stopped, for example at the request limit |
 | `/status` | Shows the stage, the result of each deliverable and requests used today |
 | `/preview` | Prepares the live development preview and prints the review URL |
+| `/import <local path>` | Imports a document or design reference without starting a build |
+| `/references` | Lists imported references and their stable IDs |
 | `/exit` | Quits |
 
 Each project is stored in `workspaces/<name>/`:
@@ -117,6 +120,18 @@ Use **Restore working source checkpoint** when an update fails. Restoration is d
 Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
 
 Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+
+## Documents and design references
+
+Use `/import /absolute/path/requirements.md` (paths with spaces may be quoted) or **Documents and designs** on the review page. Supported formats are UTF-8 Markdown/text, text-based PDFs, PNG, JPEG, and WebP. Importing does not start a build or change approved requirements; ask in your next prompt to use the imported material. URL imports, connected services, SVG/GIF, scanned-PDF OCR, and encrypted PDFs are deferred or unsupported.
+
+Each reference is copied under `.builder/references/<id>/` with its original bytes and extracted content. IDs remain stable for identical content of the same format. Limits are 5 MiB per file, 100 references per project, 100 PDF pages/200,000 extracted characters, and 16 megapixels per image. PDF extraction runs locally in a bounded worker. Images receive signature/dimension checks and are retained as original pixels, not fabricated visual descriptions.
+
+The planner gets a bounded catalog and relevant excerpts. Agents can request `references.inspect` for `reference_list`, `reference_search`, and `reference_read`, or `references.image` for `reference_image`. Builder context prioritizes references cited by approved deliverables. Document-derived deliverables cite a stable reference ID, locator (`L1-L40` or `page:1`), and an exact quote checked against stored text. Image citations use locator `image`. Citation-only updates are saved without rebuilding unchanged app behavior.
+
+Image inspection requires an actually image-capable provider/model whose Pi `input` metadata includes `image`. Configure that model through the existing `MODELS_FILE`, `MODEL_SPEC`, or `MODEL_BUILDER` options. Changing metadata alone does not give a text-only model vision. Unsupported models receive an actionable error, including after a fallback/model switch. Reference tools are read-only; imported content supplies no permission to access secrets, grant capabilities, or bypass approval.
+
+Validation includes real Chromium imports of Markdown, a Chrome-generated text PDF, and a design screenshot; scanned-PDF/unsupported-file errors; reference persistence; exact-quote validation; and image delivery/gating in a real Pi session without model requests. A full model-driven design-to-app build was not exercised in this milestone.
 
 ## Backend recipes
 

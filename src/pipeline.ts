@@ -8,6 +8,8 @@ import type { CheckResult } from "./verify/basic.ts";
 import { renderResults, verifyDeliverables } from "./verify/stage.ts";
 import type { ReviewEvent } from "./review/activity.ts";
 import { describeBackend, withBackend } from "./backend/recommend.ts";
+import { ReferenceStore } from "./references/store.ts";
+import { validateReferenceSources } from "./references/sources.ts";
 
 export interface Deps {
   dir: string;
@@ -34,6 +36,7 @@ export function renderSpec(spec: Spec): string {
     ...spec.deliverables.flatMap((d) => [
       `  ${d.id}. ${d.does}${d.source === "assumed" ? " (assumed)" : ""}`,
       `      check: ${d.check}`,
+      ...(d.sources ?? []).map((source) => `      source: ${source.referenceId} / ${source.locator}${source.quote ? ` / ${JSON.stringify(source.quote)}` : ""}`),
     ]),
     "",
     "How I read it:",
@@ -100,6 +103,8 @@ async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | un
 async function approve(deps: Deps, state: State, first: Spec, before: Stage = state.stage): Promise<void> {
   let spec: Spec | undefined = withBackend(first);
   while (spec) {
+    const sourceProblems = validateReferenceSources(spec, new ReferenceStore(deps.dir));
+    if (sourceProblems.length) throw new Error(`Invalid reference sources: ${sourceProblems.join("; ")}`);
     const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
     const diff = previous ? diffSpec(previous, spec) : null;
     saveDraft(deps.dir, spec);
@@ -119,8 +124,15 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
         return;
       }
       if (diff && isUnchanged(diff)) {
+        const sources = (value: Spec) => JSON.stringify(value.deliverables.map((deliverable) => ({ id: deliverable.id, sources: deliverable.sources })));
+        const sourcesChanged = previous && sources(previous) !== sources(spec);
+        if (sourcesChanged) {
+          saveSpec(deps.dir, spec);
+          state.specVersion++;
+        }
         enter(deps, state, before === "spec" || before === "approval" ? "done" : before);
-        deps.ui.say("That changes nothing in the app, so there is nothing to build.");
+        deps.ui.say(sourcesChanged ? "Updated source citations. App behavior is unchanged, so there is nothing to build."
+          : "That changes nothing in the app, so there is nothing to build.");
         return;
       }
       accept(deps, state, spec, diff);
@@ -146,6 +158,8 @@ function accept(deps: Deps, state: State, spec: Spec, diff: SpecDiff | null): vo
 async function build(deps: Deps, state: State): Promise<void> {
   const spec = loadSpec(deps.dir);
   if (!spec) throw new Error("There is no approved spec to build.");
+  const sourceProblems = validateReferenceSources(spec, new ReferenceStore(deps.dir));
+  if (sourceProblems.length) throw new Error(`Invalid reference sources: ${sourceProblems.join("; ")}`);
   if (withBackend(spec).backend!.unsupported.length) throw new Error("The saved spec requires an unsupported backend. Correct the requirements before continuing.");
   if (state.round >= MAX_FIX_ROUNDS) state.round = 0; // the user asked to try again
 
