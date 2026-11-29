@@ -33,6 +33,7 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Deployment to production | Not built yet |
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
+| Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
 
 Known limits:
 
@@ -116,6 +117,18 @@ Use **Restore working source checkpoint** when an update fails. Restoration is d
 Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
 
 Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+
+## Backend recipes
+
+The spec shows a recommended backend, its reason, and assumptions before approval. This MVP provisions Postgres/Drizzle with optional email/password accounts and local uploads. Named unsupported databases, realtime subscriptions, background jobs, and external services are reported before building; correct the request to use a supported alternative. Existing saved specs remain readable.
+
+After approval, maintained files from `recipes/` are installed before the builder runs. Auth provides `/sign-up`, `/sign-in`, `/account`, and `/api/auth/*`; uploads provide `/uploads` and `/api/uploads`. The builder integrates these pages into the requested interface. First-install conflicts with existing files or dependencies stop with an explanation. Repeated installation preserves customized recipe files and application schema code. Recipes are additive; removing features does not automatically delete existing tables or user data.
+
+Auth uses a project-specific secret stored under `.builder/runtime/`, mounted read-only into app runtime services rather than the builder shell. Builds do not need the secret. Email verification, password-reset delivery, social OAuth, and external connectors are deferred. Application queries still need server-side ownership checks using `getCurrentUser()` or `requireUser()`.
+
+Uploads accept PNG, JPEG, WebP, PDF, and UTF-8 text up to 5 MB. With accounts, every operation is scoped to the signed-in owner; without accounts, uploads are explicitly shared. Files live outside application source in `.builder/uploads/`, persist across app restarts, and download as attachments. Tests use `.builder/test-uploads/`, which is emptied between test files without touching preview uploads. Runtime origin allowlists include the configured preview/browser addresses.
+
+Validation used a generated production Next.js build, temporary native PostgreSQL 19, and Chromium for registration, login/logout, session persistence, two-user upload isolation, deletion, CSRF rejection, and persistence across restart. Docker Compose with its configured PostgreSQL 16 image still needs a live environment check.
 
 ## Tools and capabilities
 

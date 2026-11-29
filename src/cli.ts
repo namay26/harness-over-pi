@@ -21,6 +21,7 @@ import { ProjectQueue } from "./review/queue.ts";
 import { startReviewServer } from "./review/server.ts";
 import { PreviewSupervisor } from "./preview/supervisor.ts";
 import { captureSource } from "./preview/source.ts";
+import { prepareBackend } from "./backend/recipes.ts";
 
 if (!process.env.OPENROUTER_API_KEY) {
   console.error("OPENROUTER_API_KEY is not set. Put it in .env and start with: npm start -- <project>");
@@ -100,7 +101,7 @@ async function execute(message: string): Promise<void> {
       return;
     }
     await handleMessage({
-      dir, agents, ui, tests,
+      dir, agents, ui, tests, prepare: prepareBackend,
       checks: async (project) => {
         await preview.refresh().catch(() => {});
         const checked = await runBasicChecks(project);

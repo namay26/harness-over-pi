@@ -16,6 +16,12 @@ interface PreviewOptions {
   debounceMs?: number;
 }
 
+// Include imported database modules when deciding whether development schema changed.
+function schemaSource(source: SourceSnapshot): string {
+  return [...source.files].filter(([name]) => name === "drizzle.config.ts" || /^src\/db\/.*\.ts$/.test(name))
+    .map(([name, body]) => `${name}\n${body.toString()}`).join("\n");
+}
+
 // Wait for a healthy app response without following redirects outside the preview.
 async function probePreview(url: string): Promise<boolean> {
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -130,7 +136,7 @@ export class PreviewSupervisor {
           await this.command(["run", "--rm", "-T", "shell", "npm", "install"]);
           this.packages = packages;
         }
-        const schema = source.files.get("src/db/schema.ts")?.toString() ?? "";
+        const schema = schemaSource(source);
         if (schema !== this.schema) {
           const output = await this.command(["run", "--rm", "-T", "shell", ...PUSH_SCHEMA]);
           if (!schemaApplied(output)) throw new Error(`Development schema failed:\n${output.slice(-3000)}`);
@@ -184,7 +190,7 @@ export class PreviewSupervisor {
     }
     this.observe();
     this.o.activity.publish({ type: "source.restored", revision: this.working.revision, message: "Source restored. Database contents were not restored; verification is required." });
-    this.schema = this.working.files.get("src/db/schema.ts")?.toString() ?? "";
+    this.schema = schemaSource(this.working);
     await this.refresh();
   }
 

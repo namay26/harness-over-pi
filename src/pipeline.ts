@@ -7,6 +7,7 @@ import type { Result, Spec, Stage, State } from "./types.ts";
 import type { CheckResult } from "./verify/basic.ts";
 import { renderResults, verifyDeliverables } from "./verify/stage.ts";
 import type { ReviewEvent } from "./review/activity.ts";
+import { describeBackend, withBackend } from "./backend/recommend.ts";
 
 export interface Deps {
   dir: string;
@@ -14,6 +15,7 @@ export interface Deps {
   ui: UI;
   checks: (dir: string) => Promise<CheckResult>;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
+  prepare?: (dir: string, spec: Spec) => Promise<void>;
   tests: {
     missing(dir: string, spec: Spec): string[];
     remove(dir: string, ids: string[]): void;
@@ -38,6 +40,7 @@ export function renderSpec(spec: Spec): string {
     ...spec.areas.map((a) => `  ${a.area}: ${a.guess}`),
     "",
     `Not building: ${spec.notBuilding.join(", ") || "nothing listed"}`,
+    ...describeBackend(spec),
     ...(spec.constraints.length ? [`Constraints: ${spec.constraints.join(", ")}`] : []),
   ].join("\n");
 }
@@ -85,7 +88,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
 async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | undefined> {
   const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
   const turn = await deps.agents.spec({ messages: state.messages, previous });
-  if (turn.spec) return turn.spec;
+  if (turn.spec) return withBackend(turn.spec);
   if (!previous || !turn.reply) throw new Error("The spec agent returned no spec.");
   deps.ui.say(turn.reply);
   state.messages.pop(); // a question is not part of what the app should do
@@ -95,7 +98,7 @@ async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | un
 }
 
 async function approve(deps: Deps, state: State, first: Spec, before: Stage = state.stage): Promise<void> {
-  let spec: Spec | undefined = first;
+  let spec: Spec | undefined = withBackend(first);
   while (spec) {
     const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
     const diff = previous ? diffSpec(previous, spec) : null;
@@ -111,6 +114,10 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
       return;
     }
     if (["yes", "y", ""].includes(answer.toLowerCase())) {
+      if (spec.backend!.unsupported.length) {
+        deps.ui.say("Cannot build these requirements with the available recipes. Correct the request or explicitly choose a supported alternative; nothing has been built.");
+        return;
+      }
       if (diff && isUnchanged(diff)) {
         enter(deps, state, before === "spec" || before === "approval" ? "done" : before);
         deps.ui.say("That changes nothing in the app, so there is nothing to build.");
@@ -139,10 +146,12 @@ function accept(deps: Deps, state: State, spec: Spec, diff: SpecDiff | null): vo
 async function build(deps: Deps, state: State): Promise<void> {
   const spec = loadSpec(deps.dir);
   if (!spec) throw new Error("There is no approved spec to build.");
+  if (withBackend(spec).backend!.unsupported.length) throw new Error("The saved spec requires an unsupported backend. Correct the requirements before continuing.");
   if (state.round >= MAX_FIX_ROUNDS) state.round = 0; // the user asked to try again
 
   for (;;) {
     if (state.stage === "build") {
+      await deps.prepare?.(deps.dir, withBackend(spec));
       await deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null });
       enter(deps, state, "checks");
     }

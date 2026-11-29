@@ -1,0 +1,10 @@
+{
+  "dependencies": {},
+  "files": [
+    "src/lib/storage.ts",
+    "src/lib/storage-user.ts",
+    "src/app/api/uploads/route.ts",
+    "src/app/api/uploads/[id]/route.ts",
+    "src/app/uploads/page.tsx"
+  ]
+}

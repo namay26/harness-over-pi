@@ -1,4 +1,5 @@
 import type { Deliverable, Spec } from "../types.ts";
+import { recommendBackend } from "../backend/recommend.ts";
 
 export interface SpecDiff {
   added: Deliverable[];
@@ -20,6 +21,9 @@ export function diffSpec(previous: Spec, next: Spec): SpecDiff {
     decisions: [
       ...(previous.needsAccounts === next.needsAccounts ? [] : [`people sign in: ${next.needsAccounts ? "yes" : "no"}`]),
       ...(previous.constraints.join() === next.constraints.join() ? [] : [`constraints: ${next.constraints.join(", ") || "none"}`]),
+      ...(JSON.stringify(recommendBackend(previous)) === JSON.stringify(recommendBackend(next))
+        && JSON.stringify(previous.backendRequirements) === JSON.stringify(next.backendRequirements) ? []
+        : [`backend recipe: ${recommendBackend(next).recipe}`]),
     ],
   };
 }

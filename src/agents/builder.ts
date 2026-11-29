@@ -18,6 +18,7 @@ const DEFAULT_TIMEOUT_S = 300;
 const STARTER_FILES = [
   "package.json", "src/db/schema.ts", "src/db/index.ts", "src/app/layout.tsx", "src/app/page.tsx",
   "src/app/globals.css", "drizzle.config.ts", "tsconfig.json",
+  "src/lib/auth.ts", "src/lib/require-user.ts", "src/lib/storage.ts", "src/lib/storage-user.ts", "src/db/auth-schema.ts",
 ];
 
 /** pi's bash tool, executed in the shell container. The host environment is never forwarded. */

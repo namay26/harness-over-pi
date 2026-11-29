@@ -24,4 +24,10 @@ export const SpecSchema = Type.Object({
   notBuilding: Type.Array(Type.String()),
   constraints: Type.Array(Type.String()),
   needsAccounts: Type.Boolean(),
+  backendRequirements: Type.Object({
+    database: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    dataModel: StringEnum(["unspecified", "relational", "document", "key-value", "none"] as const),
+    transactions: Type.Boolean(), uploads: Type.Boolean(), realtime: Type.Boolean(), backgroundJobs: Type.Boolean(),
+    services: Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 10 }),
+  }, { description: "Only in-scope requirements. Use unspecified for no database preference; identify deferred services instead of inventing working integrations." }),
 });

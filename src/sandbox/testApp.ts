@@ -1,8 +1,18 @@
 import { compose } from "./docker.ts";
 import { PUSH_SCHEMA, schemaApplied } from "./database.ts";
+import { existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 export const TEST_DB = "app_test";
 export const TEST_SERVICE = "web-test";
+
+// Reset only the isolated test upload directory, never preview uploads.
+function emptyTestUploads(dir: string): void {
+  const path = join(dir, ".builder", "test-uploads");
+  if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error("Test upload directory must not be a symlink.");
+  rmSync(path, { recursive: true, force: true });
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+}
 
 /** Gives browser tests an empty database and their own server, leaving the preview's data alone. */
 export async function resetTestApp(dir: string, exec = compose): Promise<void> {
@@ -19,6 +29,7 @@ export async function resetTestApp(dir: string, exec = compose): Promise<void> {
     "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reader");
   await run(["run", "--rm", "-T", "-e", `DATABASE_URL=postgres://app:app@db:5432/${TEST_DB}`, "shell", ...PUSH_SCHEMA],
     schemaApplied);
+  emptyTestUploads(dir);
   await run(["up", "-d", "--wait", "--force-recreate", TEST_SERVICE]);
 }
 
@@ -32,4 +43,5 @@ export async function emptyTestTables(dir: string, exec = compose): Promise<void
   const { code, output } = await exec(dir,
     ["exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "app", "-d", TEST_DB, "-c", EMPTY_TABLES]);
   if (code !== 0) throw new Error(`Could not empty the test database:\n${output.slice(-2000)}`);
+  emptyTestUploads(dir);
 }

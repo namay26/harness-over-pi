@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resetTestApp } from "../src/sandbox/testApp.ts";
+import { emptyTestTables, resetTestApp } from "../src/sandbox/testApp.ts";
+import { projectDir } from "./fakes.ts";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 function fakeExec(pushOutput = "[✓] Changes applied") {
   const calls: string[] = [];
@@ -14,7 +17,7 @@ function fakeExec(pushOutput = "[✓] Changes applied") {
 describe("resetTestApp", () => {
   it("recreates only the test database, applies the schema and starts the test server", async () => {
     const f = fakeExec();
-    await resetTestApp("/p", f.exec);
+    await resetTestApp(projectDir(), f.exec);
     const all = f.calls.join("\n");
     expect(all).toContain("DROP DATABASE IF EXISTS app_test WITH (FORCE)");
     expect(all).not.toMatch(/DROP DATABASE IF EXISTS app\b(?!_test)/);
@@ -22,6 +25,16 @@ describe("resetTestApp", () => {
     expect(f.calls.at(-1)).toBe("up -d --wait --force-recreate web-test");
   });
   it("fails if the schema did not apply", async () => {
-    await expect(resetTestApp("/p", fakeExec("severity: ERROR").exec)).rejects.toThrow("severity: ERROR");
+    await expect(resetTestApp(projectDir(), fakeExec("severity: ERROR").exec)).rejects.toThrow("severity: ERROR");
+  });
+  it("clears test uploads between files without deleting preview uploads", async () => {
+    const dir = projectDir();
+    for (const folder of ["uploads", "test-uploads"]) {
+      mkdirSync(join(dir, ".builder", folder), { recursive: true });
+      writeFileSync(join(dir, ".builder", folder, "file.txt"), "data");
+    }
+    await emptyTestTables(dir, fakeExec().exec);
+    expect(existsSync(join(dir, ".builder", "test-uploads", "file.txt"))).toBe(false);
+    expect(existsSync(join(dir, ".builder", "uploads", "file.txt"))).toBe(true);
   });
 });

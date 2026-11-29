@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestone 1 was reviewed; Milestone 2 is implemented and awaiting review. Milestone 3 and later have not started.
+Status: approved by the user on 2026-11-29. Milestones 1 and 2 were reviewed; Milestone 3 is implemented and awaiting review. Milestone 4 and later have not started.
 
 ## Objective
 
@@ -164,6 +164,15 @@ Keep a provisioning boundary but implement only the Postgres recipe initially. E
 ### Scope limit
 
 No NoSQL adapter, external storage connector, social login, or background-job platform in this milestone.
+
+### Implementation checkpoint
+
+- Added structured backend requirements, deterministic recipe recommendations and assumptions, and unsupported-requirement reporting during approval. Unsupported specs cannot build or resume into a build.
+- Added additive recipe installation after approval, preserving app customizations and reporting first-install conflicts. Existing saved specs remain compatible.
+- Added maintained Better Auth 1.7.29 email/password registration, login, logout, protected account page, and server-side user helpers. Runtime secrets stay outside source and builder-shell mounts.
+- Added optional persistent local uploads with shared or authenticated ownership, size/type validation, attachment downloads, and isolated test storage.
+- Validation: 290 tests and TypeScript checks pass. A generated combined recipe compiled and built for production without a runtime auth secret. Native PostgreSQL 19 and Chromium smoke tests passed schema setup, registration, login/logout, session persistence, uploads/downloads/deletion, owner isolation, CSRF rejection, and persistence across app restart.
+- Docker Compose with the configured PostgreSQL 16 image remains unverified here; the live database check used temporary native binaries rather than Docker.
 
 ## Milestone 4: Document and design inputs
 

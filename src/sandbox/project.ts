@@ -1,6 +1,7 @@
 import { cpSync, existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureBackendRuntime } from "../backend/runtime.ts";
 
 const TEMPLATE = fileURLToPath(new URL("../../template", import.meta.url));
 const HARNESS_OWNED = [
@@ -23,5 +24,6 @@ export function createProject(name: string, root = "workspaces"): Project {
     cpSync(TEMPLATE, dir, { recursive: true, filter: (src) => !["node_modules", ".next"].includes(basename(src)) });
   }
   for (const file of HARNESS_OWNED) cpSync(join(TEMPLATE, file), join(dir, file));
+  ensureBackendRuntime(dir);
   return { dir, appDir: join(dir, "app"), e2eDir: join(dir, "e2e") };
 }

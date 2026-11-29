@@ -7,6 +7,11 @@ x-node: &node
     HOME: /tmp
     DATABASE_URL: postgres://app:app@db:5432/app
     NEXT_TELEMETRY_DISABLED: "1"
+    BETTER_AUTH_SECRET_FILE: /run/secrets/auth-secret
+    BETTER_AUTH_URL: http://127.0.0.1:${WEB_PORT:-3000}
+    BETTER_AUTH_TRUSTED_ORIGINS: http://127.0.0.1:${WEB_PORT:-3000},http://localhost:${WEB_PORT:-3000}
+    STORAGE_DIR: /data/uploads
+    STORAGE_TRUSTED_ORIGINS: http://127.0.0.1:${WEB_PORT:-3000},http://localhost:${WEB_PORT:-3000}
   volumes:
     - ./app:/app
   depends_on:
@@ -35,12 +40,27 @@ services:
     command: npx --no-install next start -H 0.0.0.0 -p 3000
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./app:/app
+      - ./.builder/runtime/auth-secret:/run/secrets/auth-secret:ro
+      - ./.builder/uploads:/data/uploads
   web-dev:
     <<: *node
     command: npx --no-install next dev -H 0.0.0.0 -p 3000
+    environment:
+      HOME: /tmp
+      DATABASE_URL: postgres://app:app@db:5432/app
+      NEXT_TELEMETRY_DISABLED: "1"
+      BETTER_AUTH_SECRET_FILE: /run/secrets/auth-secret
+      BETTER_AUTH_URL: http://127.0.0.1:${DEV_PORT:-3001}
+      BETTER_AUTH_TRUSTED_ORIGINS: http://127.0.0.1:${DEV_PORT:-3001},http://localhost:${DEV_PORT:-3001},http://web-dev:3000
+      STORAGE_DIR: /data/uploads
+      STORAGE_TRUSTED_ORIGINS: http://127.0.0.1:${DEV_PORT:-3001},http://localhost:${DEV_PORT:-3001},http://web-dev:3000
     volumes:
       - ./.builder/preview/app:/app
       - ./app/node_modules:/app/node_modules
+      - ./.builder/runtime/auth-secret:/run/secrets/auth-secret:ro
+      - ./.builder/uploads:/data/uploads
     ports:
       - "127.0.0.1:${DEV_PORT:-3001}:3000"
   web-test:
@@ -50,6 +70,15 @@ services:
       HOME: /tmp
       DATABASE_URL: postgres://app:app@db:5432/app_test
       NEXT_TELEMETRY_DISABLED: "1"
+      BETTER_AUTH_SECRET_FILE: /run/secrets/auth-secret
+      BETTER_AUTH_URL: http://web-test:3000
+      BETTER_AUTH_TRUSTED_ORIGINS: http://web-test:3000
+      STORAGE_DIR: /data/uploads
+      STORAGE_TRUSTED_ORIGINS: http://web-test:3000
+    volumes:
+      - ./app:/app
+      - ./.builder/runtime/auth-secret:/run/secrets/auth-secret:ro
+      - ./.builder/test-uploads:/data/uploads
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(()=>process.exit(0),()=>process.exit(1))"]
       interval: 2s

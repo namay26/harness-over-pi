@@ -26,6 +26,27 @@ export interface Spec {
   notBuilding: string[];
   constraints: string[];
   needsAccounts: boolean;
+  backendRequirements?: BackendRequirements;
+  backend?: BackendRecommendation;
+}
+
+export interface BackendRequirements {
+  database?: string;
+  dataModel: "unspecified" | "relational" | "document" | "key-value" | "none";
+  transactions: boolean;
+  uploads: boolean;
+  realtime: boolean;
+  backgroundJobs: boolean;
+  services: string[];
+}
+
+export interface BackendRecommendation {
+  recipe: "postgres" | "postgres-auth" | "postgres-storage" | "postgres-auth-storage";
+  reason: string;
+  authentication: "none" | "email-password";
+  storage: "none" | "local";
+  assumptions: string[];
+  unsupported: string[];
 }
 
 export type Status = "pass" | "fail" | "untested";

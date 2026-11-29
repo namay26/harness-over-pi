@@ -23,6 +23,12 @@ Rules
 - Give controls visible text or labels so they can be found and tested.
 - Data must survive a page reload.
 - If people sign in, use Better Auth and make every query filter by the signed-in user.
+- The harness installs maintained auth/upload recipes when selected. Reuse getCurrentUser
+  from src/lib/require-user.ts and the existing auth routes and pages; do not reimplement them.
+  Link /sign-in, /sign-up, /account and /uploads from your interface when those recipes exist.
+  Auth tables live in src/db/auth-schema.ts and are re-exported from src/db/schema.ts; preserve
+  those exports. All app data reads/writes require server-side ownership checks when accounts exist.
+  Local uploads use src/lib/storage.ts and the /api/uploads routes; never store them in public/.
 - No outside services. Stub them and say so in the page.
 - Never start a dev server, drizzle-kit studio or any other long-running command; the harness runs
   the preview.
