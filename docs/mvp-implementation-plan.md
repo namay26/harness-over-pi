@@ -371,6 +371,8 @@ Implemented at the user's request:
 - Added a single pending-interaction broker shared by browser and terminal, unique question IDs, cancellation cleanup and rejection of stale/duplicate/empty browser approvals.
 - Retained SQLite conversation/history, one writer, bounded JSON, loopback/Origin protections and existing deployment verification. Credentials, project provisioning and schema setup remain operator-managed.
 - Validation: 529 tests and TypeScript checks pass. Real Chromium workflow checks covered request → question → decline → resume → approve → simulated build/verification → preview/results, references, cancellation, reload persistence and input drafts during SSE updates. Desktop and mobile layouts were visually checked; browser smoke used simulated agents/checks, not a new live model build.
+- Live validation: submitted a Daily Tasks request through Chromium, received a real model plan with a Postgres recommendation, and verified its pending approval survives browser reload. Docker is unavailable on the local machine, so approval → build → browser verification → follow-up remains pending. The `frontend-demo` workspace retains the plan at approval.
+- Fixed the starter TypeScript configuration to include Next.js development types. A native Next.js production build passes without rewriting that configuration, avoiding an unnecessary source-change failure on the first build. This native check does not replace Docker validation.
 
 ## Execution and review process
 
