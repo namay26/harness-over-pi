@@ -1,5 +1,6 @@
 // Plain code checks, no model. The real tools are called directly so that an
 // edited package.json script cannot turn a check into a no-op.
+import { usesSupabase, requireSupabase, writeSupabaseRuntime } from "../backend/supabase.ts";
 import { PUSH_SCHEMA, schemaApplied } from "../sandbox/database.ts";
 import { compose, waitForWeb } from "../sandbox/docker.ts";
 import { captureSource } from "../preview/source.ts";
@@ -18,6 +19,8 @@ const APP_STEPS = [
 ];
 
 export async function runBasicChecks(dir: string, exec = compose, probe = waitForWeb, options: { mode?: "full" | "visual" } = {}): Promise<CheckResult> {
+  const supabase = usesSupabase(dir);
+  if (supabase) { requireSupabase(dir, "development"); writeSupabaseRuntime(dir); }
   const visual = options.mode === "visual" && existsSync(join(dir, "app", "node_modules"));
   const run = (args: string[]) => exec(dir, args, { timeoutMs: 900_000 });
   /** Docker itself failing is not something the builder can fix. */
@@ -29,6 +32,7 @@ export async function runBasicChecks(dir: string, exec = compose, probe = waitFo
   await must(["up", "-d", "--wait", "db"]);
   let revision: string | undefined;
   for (const command of APP_STEPS) {
+    if (supabase && command === PUSH_SCHEMA) continue;
     if (visual && (command === PUSH_SCHEMA || command[0] === "npm")) continue;
     if (command.includes("build") && existsSync(join(dir, "app"))) revision = captureSource(join(dir, "app")).revision;
     const { code, output } = await run(["run", "--rm", "shell", ...command]);

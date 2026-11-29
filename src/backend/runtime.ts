@@ -7,6 +7,10 @@ export function ensureBackendRuntime(dir: string): void {
   const runtime = join(dir, ".builder", "runtime");
   mkdirSync(runtime, { recursive: true, mode: 0o700 });
   chmodSync(runtime, 0o700);
+  for (const name of ["development.env", "test.env"]) {
+    const file = join(runtime, name);
+    if (!existsSync(file)) writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+  }
   const secret = join(runtime, "auth-secret");
   if (!existsSync(secret)) writeFileSync(secret, randomBytes(32).toString("hex"), { flag: "wx", mode: 0o600 });
   chmodSync(secret, 0o600);

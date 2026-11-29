@@ -16,7 +16,7 @@ Where things are
 
 Stack (already set up, do not recreate it)
 - Next.js 16 App Router in src/app, TypeScript, Tailwind 4.
-- Postgres with Drizzle. src/db/index.ts exports db. Define tables in src/db/schema.ts and apply
+- For the default Postgres provider, src/db/index.ts exports db. Define tables in src/db/schema.ts and apply
   them with: npx drizzle-kit push --force
   It exits 0 even when it fails: success prints "Changes applied" or "No changes detected".
 - Use server components to read and server actions to write. A page that reads the database needs
@@ -27,14 +27,21 @@ Rules
   "Not building".
 - Give controls visible text or labels so they can be found and tested.
 - Data must survive a page reload.
-- If people sign in, use Better Auth and make every query filter by the signed-in user.
-- The harness installs maintained auth/upload recipes when selected. Reuse getCurrentUser
+- If people sign in on Postgres, use the maintained Better Auth recipe and filter every query by the signed-in user.
+- For Postgres, the harness installs maintained auth/upload recipes when selected. Reuse getCurrentUser
   from src/lib/require-user.ts and the existing auth routes and pages; do not reimplement them.
   Link /sign-in, /sign-up, /account and /uploads from your interface when those recipes exist.
   Auth tables live in src/db/auth-schema.ts and are re-exported from src/db/schema.ts; preserve
   those exports. All app data reads/writes require server-side ownership checks when accounts exist.
   Local uploads use src/lib/storage.ts and the /api/uploads routes; never store them in public/.
 - No outside services. Stub them and say so in the page.
+- The explicitly approved Supabase backend is an exception: reuse src/lib/supabase/server.ts
+  per request and the maintained auth/storage routes. Never import src/db/index.ts or use
+  Drizzle/local Postgres for a Supabase app. Never use a service-role key or disable RLS.
+  Add reviewed schema/policies to supabase/*.sql; the operator applies and acknowledges them.
+  Preserve owner_id = auth.uid() policies for private records and uploads. Do not execute
+  remote DDL or claim new SQL works before the harness's schema acknowledgement check.
+  Supabase sign-in/up/account/uploads pages are maintained; do not replace them with Better Auth.
 - Never start a dev server, drizzle-kit studio or any other long-running command; the harness runs
   the preview.
 - Do not weaken checks: no ignored type errors, no replaced package scripts.

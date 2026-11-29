@@ -23,7 +23,7 @@ export interface TaskDecision {
 const RISK_WORDS: Record<TaskRisk, RegExp> = {
   authentication: /\b(auth(?:entication)?|sign[ -]?(?:in|up)|log[ -]?in|password|session|oauth)\b/i,
   authorization: /\b(authori[sz]ation|permissions?|ownership|access control|roles?|private|public|tenant|isolation)\b/i,
-  schema: /\b(schema|migration|database|tables?|columns?|drizzle|sql|nosql|postgres|mongodb)\b/i,
+  schema: /\b(schema|migration|database|tables?|columns?|drizzle|sql|nosql|postgres|mongodb|supabase)\b/i,
   dependencies: /\b(dependenc(?:y|ies)|packages?|npm|libraries|framework|upgrade|install)\b/i,
   deployment: /\b(deploy(?:ment)?|production|hosting|docker|environment variables?|secrets?)\b/i,
 };
@@ -89,7 +89,7 @@ export function assessChanges(task: TaskDecision, current: Record<string, string
   for (const name of changed) {
     if (/auth|session|sign-in|sign-up|password/i.test(name)) risks.add("authentication");
     if (/permission|require-user|middleware|ownership|tenant/i.test(name)) risks.add("authorization");
-    if (name.startsWith("src/db/") || name.startsWith("drizzle/") || /drizzle\.config\./.test(name)) risks.add("schema");
+    if (name.startsWith("src/db/") || name.startsWith("drizzle/") || (name.startsWith("supabase/") && name.endsWith(".sql")) || /drizzle\.config\./.test(name)) risks.add("schema");
     if (/(?:^|\/)(?:package(?:-lock)?\.json|.*lock.*|next\.config\.[^/]+)$/.test(name)) risks.add("dependencies");
     if (/docker|compose|\.env|deploy|runtime/i.test(name)) risks.add("deployment");
   }

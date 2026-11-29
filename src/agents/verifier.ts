@@ -1,3 +1,4 @@
+import { usesSupabase } from "../backend/supabase.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -64,11 +65,12 @@ export function createVerifierAgent(o: {
 
   async function withSession<T>(work: (session: RoleSession) => Promise<T>, finished?: () => boolean): Promise<T> {
     mkdirSync(testsDir, { recursive: true });
+    const activeTools = tools.filter((tool) => !usesSupabase(projectDir) || !["db_query", "db_schema"].includes(tool.name));
     const session = await (o.createSession ?? createRoleSession)({
       role: "verifier", projectDir, root: projectDir, systemPrompt: PROMPT,
       readable: [join(projectDir, "app"), join(projectDir, "e2e")], writable: [testsDir],
-      tools: ["read", "write", "edit", ...tools.map((t) => t.name)],
-      customTools: [...tools, ...createBrowserTools({
+      tools: ["read", "write", "edit", ...activeTools.map((t) => t.name)],
+      customTools: [...activeTools, ...createBrowserTools({
         projectDir, role: "verifier", exec, revision: o.revision,
         onScreenshot: o.onScreenshot,
         prepare: async () => {

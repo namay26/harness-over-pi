@@ -27,7 +27,7 @@ function specHash(spec: Spec): string {
 function schemaHash(source: SourceSnapshot): string {
   const hash = createHash("sha256");
   for (const [name, body] of source.files) {
-    if (name.startsWith("src/db/") || name.startsWith("drizzle/") || /^drizzle\.config\.[cm]?[jt]s$/.test(name)) {
+    if (name.startsWith("src/db/") || name.startsWith("drizzle/") || (name.startsWith("supabase/") && name.endsWith(".sql")) || /^drizzle\.config\.[cm]?[jt]s$/.test(name)) {
       hash.update(name).update("\0").update(body).update("\0");
     }
   }

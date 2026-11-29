@@ -1,0 +1,78 @@
+# Supabase backend and Vercel deployment
+
+This MVP connects existing projects. It does not create accounts/projects, migrate existing Better Auth users, or provision provider OAuth credentials. Existing applications keep the local Postgres/Better Auth/storage recipe. Start a new workspace for the Supabase recipe; ask the planner explicitly to use Supabase and approve its recommendation.
+
+## Configure Supabase
+
+Use three distinct hosted Supabase project origins for development, disposable verification, and production. Never designate a project with valuable data as the test project. Project branches with distinct origins can also provide isolation if your Supabase account supports them.
+
+Create `workspaces/<name>/.builder/supabase.json` outside application source:
+
+```json
+{
+  "development": {
+    "url": "https://development-ref.supabase.co",
+    "publishableKey": "sb_publishable_REPLACE_ME",
+    "schemaHash": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "test": {
+    "url": "https://disposable-test-ref.supabase.co",
+    "publishableKey": "sb_publishable_REPLACE_ME",
+    "schemaHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "serviceRoleKeyEnv": "SUPABASE_TEST_SECRET",
+    "resetNonce": "REPLACE_WITH_RANDOM_TEST_MARKER_32_CHARS"
+  },
+  "production": {
+    "url": "https://production-ref.supabase.co",
+    "publishableKey": "sb_publishable_REPLACE_ME",
+    "schemaHash": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}
+```
+
+Use real publishable keys or legacy `anon` keys. Server secret/service-role keys are rejected in application configuration. Put only the disposable test project's administrative key in the harness `.env` as `SUPABASE_TEST_SECRET`; it is read by host-owned cleanup code and never written to app environments or sent to agents.
+
+The maintained recipe and builder place SQL under `app/supabase/`. Apply that reviewed SQL to the intended projects through the Supabase SQL editor or your migration workflow. Run `/supabase status` to obtain the current hash; replace each environment's placeholder `schemaHash` only after its SQL was applied. Any changed SQL blocks preview/checks/deployment until the corresponding environment is acknowledged. The harness never automatically applies or forces remote production schema changes. This acknowledgement records an operator decision; it is not a remote database-drift audit.
+
+The same command writes `.builder/runtime/supabase-test-reset.sql`. Review and apply this file **only to the disposable test project**. It installs a marker-bound reset RPC accessible only to `service_role`. Verification probes the marker before cleanup, empties the maintained `uploads` bucket when used, and truncates test public tables and Auth users/sessions. This intentionally destroys test data. Never apply the helper to development or production.
+
+Disable email confirmation in the disposable test project's Auth configuration if browser tests need immediate email/password registration. Configure production Auth separately for its intended signup flow; tests do not establish email delivery. Social OAuth provider setup and external connectors are not provisioned by this slice.
+
+The Supabase storage recipe limits files to 4 MiB, including proxied downloads, to fit Vercel's default function payload cap without beta platform settings. Local filesystem uploads retain their separate existing limit.
+
+Runtime files contain only the selected environment's public URL/key. Verification builds a separate application copy with test variables because `NEXT_PUBLIC_*` values are baked into browser bundles. Preview and test browser tools permit API subrequests only to their own configured Supabase origin; navigation stays on the app origin. Interactive third-party OAuth navigation remains outside verifier tools.
+
+## Configure Vercel
+
+Create an existing empty Next.js Vercel project and configure production environment variables there:
+
+- `NEXT_PUBLIC_SUPABASE_URL`: production Supabase URL, plain value.
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: production publishable/anon key, plain value. It is browser-public and must never be an administrative key.
+- `SUPABASE_STORAGE_BUCKET=uploads` when the storage recipe is selected.
+
+Disable automatic assignment of production domains so the harness can smoke-check a staged production deployment before promotion. Candidate deployment URLs must be reachable by the smoke check; deployment protection that requires interactive login will block it. Configure the production domain and Supabase Auth redirect allowlist through their dashboards.
+
+Put `VERCEL_TOKEN` in the harness `.env`, scoped to the intended account/team. It is used only in host-side Vercel API requests, never copied into source, app runtime, prompts or the deployment journal.
+
+Create `.builder/deploy.json`:
+
+```json
+{
+  "provider": "vercel",
+  "projectId": "prj_REPLACE_ME",
+  "teamId": "team_REPLACE_ME",
+  "productionUrl": "https://your-app.example.com"
+}
+```
+
+Omit `teamId` for a personal project. `/deploy` requires completed verification and unchanged frozen source, checks the production schema acknowledgement and public environment settings, uploads exact source files, builds a staged production deployment, smoke-checks its unique URL, and promotes without rebuilding. `/deploy-status` checks the journaled release. `/rollback` restores the previous journaled deployment only when schema hashes match; data is never rolled back.
+
+The deployment journal records the remote deployment ID before polling. Ambiguous creation outcomes are reconciled by metadata or blocked for operator inspection, rather than issuing another creation request. Existing unrelated production releases are not silently adopted. Reconcile dashboard/journal drift before proceeding.
+
+Vercel support is limited to Supabase-backed apps. The existing SSH target remains available for applications using managed local Postgres and filesystem uploads. Supabase schema changes may be deployed only after the exact new schema hash is acknowledged; a previous application version does not undo an applied schema migration.
+
+## Validation boundary
+
+515 tests and TypeScript checks pass. Generated auth/storage apps passed production Next.js builds and local Chromium auth-boundary checks. Temporary native PostgreSQL checks validated reset guards and two-user item/upload/storage RLS SQL using simulated request identities. Unit/integration checks also use isolated filesystem projects and fake Supabase/Vercel transports. No Supabase or Vercel credentials are inferred, and no live cloud provisioning or publishing occurs during implementation. A real account-backed test of signup, storage ownership, production promotion and rollback is still required.
+
+References: [Vercel function payload limits](https://vercel.com/docs/functions/limitations), [Supabase SSR](https://supabase.com/docs/guides/auth/server-side/nextjs), [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security), [Vercel deployment API](https://vercel.com/docs/rest-api/reference/endpoints/deployments/create-a-new-deployment).

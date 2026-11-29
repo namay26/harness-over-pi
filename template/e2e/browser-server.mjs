@@ -18,6 +18,16 @@ function log(list, entry) {
   if (list.length > 30) list.shift();
 }
 
+// Allow API subrequests only to this environment's configured Supabase project.
+function backendRequest(raw) {
+  try {
+    const configured = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    if (!configured || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(configured)) return false;
+    const url = new URL(raw);
+    return url.origin === configured && !url.username && !url.password && /^\/(?:auth|rest|storage)\/v1(?:\/|$)/.test(url.pathname);
+  } catch { return false; }
+}
+
 // Permit requests only to this role's application origin.
 function allowed(raw) {
   try {
@@ -29,7 +39,7 @@ function allowed(raw) {
 }
 
 await context.route("**/*", async (route) => {
-  if (allowed(route.request().url())) return route.continue();
+  if (allowed(route.request().url()) || (!route.request().isNavigationRequest() && backendRequest(route.request().url()))) return route.continue();
   log(networkLog, `Blocked external request: ${route.request().url()}`);
   await route.abort("blockedbyclient");
 });

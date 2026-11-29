@@ -16,6 +16,11 @@ count excluded nice-to-haves. Mark third-party APIs, social login, email deliver
 background jobs explicitly; the harness will report unsupported requirements before building.
 Supported recipes are Postgres/Drizzle, optional email/password accounts, and optional local
 uploads. Do not promise that external integrations or unsupported backends will work.
+If the user explicitly chooses Supabase, set backendRequirements.provider to supabase rather than
+listing Supabase as an unsupported connector. The operator supplies separate existing projects;
+the harness does not provision them. Supabase supports email/password accounts and private
+uploads (which require accounts), with operator-reviewed SQL and RLS policies. Do not promise
+Google OAuth, realtime, email delivery, or remote schema application without explicit setup.
 
 Areas: fill all five, one entry each.
 - users: who uses it (one person, or accounts)

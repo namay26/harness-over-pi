@@ -1,3 +1,4 @@
+import { usesSupabase } from "../backend/supabase.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { compose } from "../sandbox/docker.ts";
@@ -5,6 +6,7 @@ import { TEST_DB } from "../sandbox/testApp.ts";
 
 // Query the isolated test database with read-only transactions and server-side limits.
 export async function queryDatabase(dir: string, sql: string, exec = compose, signal?: AbortSignal): Promise<string> {
+  if (usesSupabase(dir)) throw new Error("Supabase SQL inspection is unavailable in this MVP. Inspect app/supabase SQL and browser evidence; local Postgres is not this application backend.");
   if (!sql.trim() || sql.length > 12_000) throw new Error("SQL must contain between 1 and 12000 characters.");
   if (sql.includes("\\")) throw new Error("SQL only: backslashes are not allowed.");
   const { code, output } = await exec(dir, ["exec", "-T", "-e", "PGPASSWORD=reader", "-e",

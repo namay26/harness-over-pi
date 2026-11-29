@@ -1,3 +1,4 @@
+import { usesSupabase } from "../backend/supabase.ts";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { join } from "node:path";
@@ -99,7 +100,9 @@ export function createToolRuntime(o: RuntimeOptions) {
     registry.register({
       tool,
       capability: capabilityForTool(tool.name, o.scope.role),
-      available: tool.name === "web_search" ? () => process.env.TAVILY_API_KEY?.trim()
+      available: ["db_query", "db_schema"].includes(tool.name) && usesSupabase(o.scope.project)
+        ? () => "Supabase SQL inspection is unavailable; use schema source and browser verification."
+        : tool.name === "web_search" ? () => process.env.TAVILY_API_KEY?.trim()
         ? undefined : "Web search unavailable: set TAVILY_API_KEY in the harness environment and retry."
         : tool.name === "reference_image" ? () => supportsImages() ? undefined : "Active model does not support image input; configure an image-capable model." : undefined,
       authorize: (params) => {

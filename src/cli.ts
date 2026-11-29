@@ -33,6 +33,8 @@ import { finishOutcome, recoverOutcomes } from "./learning/recorder.ts";
 import { listOutcomes, setOutcomeUserSignal } from "./learning/outcomes.ts";
 import { buildOutcomeReport, renderOutcomeReport } from "./learning/reports.ts";
 import { classifyTask } from "./orchestration/policy.ts";
+import { VercelDeploymentManager, type VercelDeployConfig } from "./deploy/vercel.ts";
+import { usesSupabase, requireSupabase, readSupabaseConfig, supabaseSchemaHash, writeSupabaseRuntime } from "./backend/supabase.ts";
 import { freezeVerifiedArtifact, loadVerifiedArtifact } from "./runs/artifacts.ts";
 
 const name = process.argv[2] ?? "app";
@@ -125,8 +127,8 @@ try {
   });
 
   // Require explicit operator configuration before any remote deployment action.
-  function deploymentConfig(): DeployConfig {
-    const value = readJson<DeployConfig>(join(dir, ".builder", "deploy.json"));
+  function deploymentConfig(): (DeployConfig & { provider?: "ssh" }) | VercelDeployConfig {
+    const value = readJson<(DeployConfig & { provider?: "ssh" }) | VercelDeployConfig>(join(dir, ".builder", "deploy.json"));
     if (!value) throw new Error("Deployment is unconfigured. See src/deploy/README.md and create .builder/deploy.json when a host is ready.");
     return value;
   }
@@ -134,6 +136,14 @@ try {
   // Serialize CLI messages and browser feedback through the approval pipeline.
   async function execute(message: string, context: QueuedExecution): Promise<"waiting" | "complete" | void> {
     try {
+      if (message.trim() === "/supabase status") {
+        ui.say(`Current Supabase SQL hash: ${supabaseSchemaHash(dir)}`);
+        const configured = readSupabaseConfig(dir);
+        writeSupabaseRuntime(dir);
+        for (const environment of ["development", "test", "production"] as const) console.log(`${environment}: ${configured[environment].url}, schema acknowledged: ${configured[environment].schemaHash === supabaseSchemaHash(dir)}`);
+        console.log("Test-only setup SQL: .builder/runtime/supabase-test-reset.sql. Apply only to the disposable test project.");
+        return;
+      }
       if (/^\/learning(?:\s|$)/.test(message.trim())) {
         const action = message.trim().slice("/learning".length).trim();
         if (action === "rollback") ui.say(`Restored ${learning.rollback()}; automatic promotion is paused.`);
@@ -162,11 +172,24 @@ try {
         context.task = classifyTask(`Deployment ${message.trim()}`, loadSpec(dir));
         context.persist?.();
         const target = deploymentConfig();
-        const result = message.trim() === "/deploy"
-          ? await deployment.deploy(loadVerifiedArtifact(dir, store), target, context.signal)
-          : message.trim() === "/rollback" ? await deployment.rollback(target, context.signal)
-          : await deployment.status(target, context.signal);
-        ui.say(result ? `${result.stage}: ${result.revision} at ${result.url}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No deployment recorded.");
+        const action = message.trim();
+        if (target.provider === "vercel") {
+          if (!usesSupabase(dir)) throw new Error("Vercel deployment requires the Supabase recipe; local database/uploads cannot persist on Vercel. Use a new Supabase project or the SSH target.");
+          const production = action === "/deploy" ? requireSupabase(dir, "production") : readSupabaseConfig(dir).production;
+          const config = { ...target, supabaseUrl: production.url, reviewedSchemaHash: production.schemaHash };
+          const vercel = new VercelDeploymentManager({ projectDir: dir, backend: "supabase", storage: loadSpec(dir)?.backend?.storage,
+            authorize: () => { worker.assert(); context.signal.throwIfAborted(); },
+            journal: { get: (key) => store.getEffect(key), put: (key, record) => store.putEffect(key, record, worker.token()) },
+          });
+          const result = action === "/deploy" ? await vercel.deploy(loadVerifiedArtifact(dir, store), config, context.signal)
+            : action === "/rollback" ? await vercel.rollback(config, context.signal) : await vercel.status(config, context.signal);
+          ui.say(result ? `${result.stage}: ${result.revision} at ${result.url ?? result.deploymentUrl ?? "pending"}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No Vercel deployment recorded.");
+        } else {
+          if (usesSupabase(dir)) throw new Error("Supabase-backed apps currently deploy through the Vercel target. The SSH target manages local Postgres/storage.");
+          const result = action === "/deploy" ? await deployment.deploy(loadVerifiedArtifact(dir, store), target, context.signal)
+            : action === "/rollback" ? await deployment.rollback(target, context.signal) : await deployment.status(target, context.signal);
+          ui.say(result ? `${result.stage}: ${result.revision} at ${result.url}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No deployment recorded.");
+        }
         return;
       }
       if (message.trim() === "/import") throw new Error("Usage: /import <local file path>");
@@ -234,7 +257,7 @@ try {
   });
   shutdown = async () => { await queue.close(); await preview.close(); await review.close(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /learning, /accept [run-id], /correct [run-id], /exit. Browser feedback is queued; approvals stay in this terminal.");
+  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /accept [run-id], /correct [run-id], /exit. Browser feedback is queued; approvals stay in this terminal.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 

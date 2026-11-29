@@ -351,6 +351,17 @@ No fine-tuning, autonomous source rewriting, or unsupported claims of improvemen
 - Validation: 475 tests, TypeScript and diff checks pass. Both replay policies passed 8 training and 12 held-out routing cases with zero mandatory violations. Local CLI report, policy inspection, rollback and automatic-mode smoke checks passed without model or host calls.
 - Live model/app quality, latency/cost improvement and deployed-host learning have not been measured. Replay establishes routing-boundary correctness only; connectors remain deferred.
 
+## Supabase and Vercel extension
+
+Implemented at the user's request after Milestone 7:
+
+- Added explicit Supabase provider selection with maintained request-scoped clients, shared/private item SQL, email/password account pages, private uploads and ownership RLS. Public client credentials are validated; administrative keys remain host-only.
+- Added separate development/test/production configuration, exact SQL acknowledgements, marker-bound test reset and an isolated test application build to prevent baked-in development URLs from reaching verification.
+- Added Vercel source upload, staged production builds, candidate smoke checks, promotion, status and same-schema rollback with durable remote IDs and fail-closed retry reconciliation. A production smoke failure still leaves the promoted release journaled for explicit rollback.
+- Existing Postgres/Better Auth/SSH behavior remains available; in-place provider/data/user migration, cloud account creation and social/management OAuth provisioning are deferred.
+- Validation: 515 tests, TypeScript and diff checks pass. Generated Supabase auth/storage applications passed production Next.js builds and Chromium auth-boundary checks. Temporary native PostgreSQL checks passed test-reset guard and two-user item/upload/storage RLS scenarios.
+- No Supabase or Vercel account was configured and no cloud deployment was performed. Full account-backed signup/storage/promotion/rollback validation remains outstanding. See `docs/supabase-vercel.md` for setup and explicit migration/test cleanup steps.
+
 ## Execution and review process
 
 1. Obtain approval for this plan before feature implementation.

@@ -1,3 +1,6 @@
+import { captureSource, writeSource } from "../preview/source.ts";
+import { assertExecution } from "../runs/context.ts";
+import { usesSupabase, requireSupabase, writeSupabaseRuntime, resetSupabaseTest } from "../backend/supabase.ts";
 import { compose } from "./docker.ts";
 import { PUSH_SCHEMA, schemaApplied } from "./database.ts";
 import { existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
@@ -16,6 +19,21 @@ function emptyTestUploads(dir: string): void {
 
 /** Gives browser tests an empty database and their own server, leaving the preview's data alone. */
 export async function resetTestApp(dir: string, exec = compose): Promise<void> {
+  if (usesSupabase(dir)) {
+    requireSupabase(dir, "test");
+    writeSupabaseRuntime(dir);
+    await resetSupabaseTest(dir);
+    const source = captureSource(join(dir, "app"));
+    const testApp = join(dir, ".builder", "supabase-test", "app");
+    assertExecution(dir);
+    writeSource(testApp, source);
+    const build = await exec(dir, ["run", "--rm", "-T", "supabase-test-build"], { timeoutMs: 900_000 });
+    if (build.code !== 0) throw new Error("Could not build the isolated Supabase test app. Check test runtime configuration.");
+    if (captureSource(testApp).revision !== source.revision) throw new Error("Supabase test source changed during build; verify stable source again.");
+    const result = await exec(dir, ["up", "-d", "--wait", "--force-recreate", TEST_SERVICE], { timeoutMs: 600_000 });
+    if (result.code !== 0) throw new Error("Could not prepare the Supabase test application.");
+    return;
+  }
   const run = async (args: string[], ok = (_output: string) => true) => {
     const { code, output } = await exec(dir, args, { timeoutMs: 600_000 });
     if (code !== 0 || !ok(output)) throw new Error(`Could not prepare the test app:\n${output.slice(-2000)}`);
@@ -40,6 +58,7 @@ const EMPTY_TABLES = `DO $$ DECLARE t text; BEGIN
 END $$`;
 
 export async function emptyTestTables(dir: string, exec = compose): Promise<void> {
+  if (usesSupabase(dir)) { await resetSupabaseTest(dir); return; }
   const { code, output } = await exec(dir,
     ["exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "app", "-d", TEST_DB, "-c", EMPTY_TABLES]);
   if (code !== 0) throw new Error(`Could not empty the test database:\n${output.slice(-2000)}`);

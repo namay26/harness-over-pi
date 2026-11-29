@@ -35,9 +35,11 @@ describe("createProject", () => {
   it.each(["../x", "A", "a/b", "", "x".repeat(41)])("rejects the name %j", (name) => {
     expect(() => createProject(name, root())).toThrow();
   });
-  it("gives containers no key and no env file", () => {
+  it("gives containers no model keys or harness .env file", () => {
     const compose = readFileSync(join(createProject("demo", root()).dir, "compose.yaml"), "utf8");
-    expect(compose).not.toMatch(/OPENROUTER|env_file/);
+    expect(compose).not.toMatch(/OPENROUTER|VERCEL_TOKEN|serviceRoleKey|SUPABASE_SECRET/);
+    expect(compose).not.toMatch(/env_file:\s*\n\s*- \.env/);
+    expect(compose).toContain(".builder/runtime/development.env");
   });
 });
 

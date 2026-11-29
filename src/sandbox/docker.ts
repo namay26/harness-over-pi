@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { usesSupabase } from "../backend/supabase.ts";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { assertExecution, executionFor, delay } from "../runs/context.ts";
@@ -48,7 +51,9 @@ export function dockerCommand(dir: string, args: string[], opts: ComposeOptions 
 
 // Run Compose commands in this project's isolated namespace.
 export function compose(dir: string, args: string[], opts: ComposeOptions = {}) {
-  return dockerCommand(dir, ["compose", "-p", `builder-${basename(dir)}`, ...args], opts);
+  const overrides = usesSupabase(dir) && existsSync(join(dir, ".builder", "runtime", "supabase-compose.yaml"))
+    ? ["-f", "compose.yaml", "-f", ".builder/runtime/supabase-compose.yaml"] : [];
+  return dockerCommand(dir, ["compose", "-p", `builder-${basename(dir)}`, ...overrides, ...args], opts);
 }
 
 // Stop all project containers, including orphaned one-off build processes, without deleting volumes.

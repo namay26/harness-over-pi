@@ -30,6 +30,7 @@ export const SpecSchema = Type.Object({
   constraints: Type.Array(Type.String()),
   needsAccounts: Type.Boolean(),
   backendRequirements: Type.Object({
+    provider: Type.Optional(StringEnum(["postgres", "supabase"] as const)),
     database: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
     dataModel: StringEnum(["unspecified", "relational", "document", "key-value", "none"] as const),
     transactions: Type.Boolean(), uploads: Type.Boolean(), realtime: Type.Boolean(), backgroundJobs: Type.Boolean(),

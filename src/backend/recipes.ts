@@ -7,16 +7,18 @@ import { readJson, writeJson } from "../state.ts";
 import { isAllowed } from "../sandbox/guard.ts";
 import { recommendBackend } from "./recommend.ts";
 import { ensureBackendRuntime } from "./runtime.ts";
+import { prepareSupabaseRecipe } from "./supabase-recipe.ts";
 
 const RECIPES = fileURLToPath(new URL("../../recipes", import.meta.url));
 interface Manifest { dependencies: Record<string, string>; files: string[] }
-interface Installed { files: Record<string, string>; recipes: string[] }
+interface Installed { provider?: "postgres" | "supabase"; files: Record<string, string>; recipes: string[] }
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 
 // Materialize selected recipes after approval without overwriting existing app customizations.
 export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   const backend = recommendBackend(spec);
   if (backend.unsupported.length) throw new Error(`Unsupported backend requirements:\n${backend.unsupported.join("\n")}`);
+  if (backend.provider === "supabase") return prepareSupabaseRecipe(dir, spec);
   ensureBackendRuntime(dir);
   const selected = [
     ...(backend.authentication === "email-password" ? ["auth"] : []),
@@ -25,6 +27,7 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   const app = join(dir, "app");
   const recordPath = join(dir, ".builder", "recipes.json");
   const installed = readJson<Installed>(recordPath) ?? { files: {}, recipes: [] };
+  if (installed.provider === "supabase") throw new Error("Changing an existing Supabase backend to Postgres requires an explicit data/auth/storage migration; use a new project.");
   const writes = new Map<string, string>();
   const dependencies: Record<string, string> = {};
   for (const recipe of selected) {
@@ -77,5 +80,6 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   }
   writeJson(pkgPath, pkg);
   installed.recipes = [...new Set([...installed.recipes, ...selected])];
+  installed.provider = "postgres";
   writeJson(recordPath, installed);
 }

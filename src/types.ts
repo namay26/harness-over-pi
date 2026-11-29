@@ -35,6 +35,7 @@ export interface Spec {
 }
 
 export interface BackendRequirements {
+  provider?: "postgres" | "supabase";
   database?: string;
   dataModel: "unspecified" | "relational" | "document" | "key-value" | "none";
   transactions: boolean;
@@ -45,10 +46,12 @@ export interface BackendRequirements {
 }
 
 export interface BackendRecommendation {
-  recipe: "postgres" | "postgres-auth" | "postgres-storage" | "postgres-auth-storage";
+  provider?: "postgres" | "supabase";
+  recipe: "postgres" | "postgres-auth" | "postgres-storage" | "postgres-auth-storage"
+    | "supabase" | "supabase-auth" | "supabase-storage" | "supabase-auth-storage";
   reason: string;
   authentication: "none" | "email-password";
-  storage: "none" | "local";
+  storage: "none" | "local" | "supabase";
   assumptions: string[];
   unsupported: string[];
 }

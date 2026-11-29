@@ -31,7 +31,8 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Building a new app from nothing | Confirmed once with a small notes app (3 of 3 deliverables). The run had to be resumed after a stalled model request, which is now timed out |
 | Follow-up changes to a built app | Implemented. Not yet run with a real model |
 | Durable runs and cancellation | SQLite persistence, fenced worker ownership, explicit resume and cancellation implemented |
-| Deployment to production | Single-host SSH/Docker path implemented and transport-tested; host unconfigured, live validation deferred |
+| Deployment to production | SSH/Docker and Vercel targets implemented and transport-tested; live hosting validation deferred |
+| Supabase backend | Maintained data/auth/private-storage recipe, isolated verification and reviewed SQL acknowledgements |
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
@@ -96,6 +97,7 @@ At the `>` prompt, describe your app, for example `build me a habit tracker`. Pr
 | `/deploy` | Deploys the current verified artifact to the explicitly configured host |
 | `/deploy-status` | Checks the recorded release and its live HTTP status |
 | `/rollback` | Restores the previous application release when schema hashes match |
+| `/supabase status` | Shows the SQL hash, environment acknowledgements and test-helper setup path |
 | `/learning` | Shows project-local outcomes, usage, recurring failures and recipe candidates |
 | `/learning policy` | Shows policy versions, evidence and evaluation reports |
 | `/learning rollback` | Restores the previous policy/baseline and pauses automatic promotion |
@@ -157,6 +159,16 @@ Before triage, tests and original results are archived under `.builder/verificat
 
 The deterministic policy remains the safety floor. Routing, capability enforcement, recovery ownership and rewrite acceptance are tested with fake models/transports plus actual SDK tool wrappers; live model quality and Docker execution remain separate validation.
 
+## Supabase and Vercel
+
+New projects can explicitly select the Supabase backend for shared or account-owned data, email/password accounts, and private uploads. Existing Postgres/Better Auth projects keep their current backend; in-place provider/user/storage migration is outside this MVP. Supabase uploads require accounts and are limited to 4 MiB so proxied uploads/downloads fit Vercel's default function payload limit.
+
+Configure distinct development, disposable test and production Supabase projects in `.builder/supabase.json`. Apply reviewed `app/supabase/*.sql` through your migration workflow, then acknowledge the exact hash reported by `/supabase status`. No remote production DDL is automatically applied. A test-only marker-bound RPC and host-only administrative key permit fixture cleanup; no service/secret key reaches generated app containers, browser bundles or agent tools.
+
+For Vercel, configure an existing project, public production Supabase environment values, host-side `VERCEL_TOKEN`, and `provider: "vercel"` in `.builder/deploy.json`. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
+
+See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account creation, Supabase Management OAuth and social-provider provisioning are deferred. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
+
 ## Learning from outcomes
 
 Each execution attempt records its category, policy/route, exposed and used tools, verification results, repair rounds, runtime, model requests, available token usage, and cost source. Measurements persist in the project SQLite database as events arrive; crash recovery records interrupted attempts without inventing success. Costs are provider-reported when supported or catalog estimates when supplied by Pi. Missing/partial usage stays unknown. These figures cover observed model calls, not an entire hosting or tool-provider bill.
@@ -181,7 +193,7 @@ Use `/cancel` or **Cancel active run** in the review page. Model work, rate-limi
 
 Successful verification freezes the exact checked source with its lockfile, approved-spec hash and schema hash. `/deploy` refuses changed source, changed requirements, incomplete verification, altered artifacts, local `.env` files or source symlinks. Deployment is an explicit terminal operation; feedback cannot invoke deployment commands.
 
-Deployment remains **unconfigured** until an operator supplies a Linux host. See [single-host deployment setup](src/deploy/README.md) for remote environment requirements. Configure `workspaces/<project>/.builder/deploy.json`:
+The SSH target remains **unconfigured** until an operator supplies a Linux host. See [single-host deployment setup](src/deploy/README.md) for remote environment requirements. Configure `workspaces/<project>/.builder/deploy.json`:
 
 ```json
 {
@@ -210,7 +222,7 @@ Image inspection requires an actually image-capable provider/model whose Pi `inp
 
 Validation includes real Chromium imports of Markdown, a Chrome-generated text PDF, and a design screenshot; scanned-PDF/unsupported-file errors; reference persistence; exact-quote validation; and image delivery/gating in a real Pi session without model requests. A full model-driven design-to-app build was not exercised in this milestone.
 
-## Backend recipes
+## Local Postgres recipes
 
 The spec shows a recommended backend, its reason, and assumptions before approval. This MVP provisions Postgres/Drizzle with optional email/password accounts and local uploads. Named unsupported databases, realtime subscriptions, background jobs, and external services are reported before building; correct the request to use a supported alternative. Existing saved specs remain readable.
 

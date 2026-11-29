@@ -1,3 +1,4 @@
+import { usesSupabase, requireSupabase, writeSupabaseRuntime, readSupabaseConfig } from "../backend/supabase.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -45,6 +46,7 @@ export class PreviewSupervisor {
   private timer?: NodeJS.Timeout;
   private pending?: Promise<void>;
   private packages?: string;
+  private runtimeConfig?: string;
   private schema?: string;
   private closed = false;
   private observationError?: Error;
@@ -135,10 +137,13 @@ export class PreviewSupervisor {
   private async reconcile(): Promise<void> {
     try {
       for (;;) {
+        const supabase = usesSupabase(this.o.dir);
+        if (supabase) { requireSupabase(this.o.dir, "development"); writeSupabaseRuntime(this.o.dir); }
         const source = this.source;
         if (!source?.files.has("package.json")) throw new Error("Preview needs an application package.json.");
+        const runtimeConfig = supabase ? JSON.stringify(readSupabaseConfig(this.o.dir).development) : "postgres";
         const state = this.o.activity.snapshot().preview;
-        if (state?.status === "ready" && state.revision === source.revision) return;
+        if (state?.status === "ready" && state.revision === source.revision && this.runtimeConfig === runtimeConfig) return;
         this.o.activity.setPreview({ url: this.url, revision: source.revision, status: "building" });
         await this.command(["up", "-d", "--wait", "db"]);
         const packages = ["package.json", "package-lock.json"].map((name) => source.files.get(name)?.toString() ?? "").join("\n");
@@ -147,7 +152,7 @@ export class PreviewSupervisor {
           this.packages = packages;
         }
         const schema = schemaSource(source);
-        if (schema !== this.schema) {
+        if (!supabase && schema !== this.schema) {
           const output = await this.command(["run", "--rm", "-T", "shell", ...PUSH_SCHEMA]);
           if (!schemaApplied(output)) throw new Error(`Development schema failed:\n${output.slice(-3000)}`);
           this.schema = schema;
@@ -169,6 +174,7 @@ export class PreviewSupervisor {
           const logs = await this.command(["logs", "--no-color", "--tail", "40", "web-dev"]);
           throw new Error(`Development preview did not become ready.\n${logs.slice(-3000)}`);
         }
+        this.runtimeConfig = runtimeConfig;
         this.checkpoint(source);
         this.o.activity.setPreview({ url: this.url, revision: source.revision, status: "ready" });
         return;
