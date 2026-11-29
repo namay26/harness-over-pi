@@ -28,6 +28,11 @@ import { ProjectWorker } from "./runs/worker.ts";
 import { executionFor } from "./runs/context.ts";
 import { stopExecutionContainers } from "./sandbox/docker.ts";
 import { DeploymentManager, type DeployConfig } from "./deploy/index.ts";
+import { LearningPolicy } from "./learning/policy.ts";
+import { finishOutcome, recoverOutcomes } from "./learning/recorder.ts";
+import { listOutcomes, setOutcomeUserSignal } from "./learning/outcomes.ts";
+import { buildOutcomeReport, renderOutcomeReport } from "./learning/reports.ts";
+import { classifyTask } from "./orchestration/policy.ts";
 import { freezeVerifiedArtifact, loadVerifiedArtifact } from "./runs/artifacts.ts";
 
 const name = process.argv[2] ?? "app";
@@ -44,6 +49,9 @@ try {
   }
   worker.recover();
   createProject(name);
+  recoverOutcomes(store, worker.token());
+  const learning = new LearningPolicy(store, () => worker.token());
+  learning.refresh();
   const budget = new Budget(resolve("workspaces", ".usage.json"), config.dailyRequestLimit);
   const activity = new ProjectActivity(dir, { store, lease: () => worker.token() });
   const preview = new PreviewSupervisor({ dir, activity });
@@ -126,11 +134,33 @@ try {
   // Serialize CLI messages and browser feedback through the approval pipeline.
   async function execute(message: string, context: QueuedExecution): Promise<"waiting" | "complete" | void> {
     try {
+      if (/^\/learning(?:\s|$)/.test(message.trim())) {
+        const action = message.trim().slice("/learning".length).trim();
+        if (action === "rollback") ui.say(`Restored ${learning.rollback()}; automatic promotion is paused.`);
+        else if (action === "baseline") { learning.baseline(); ui.say("Restored mvp-routes-v1; automatic promotion is paused."); }
+        else if (action === "auto") { learning.automatic(); ui.say("Automatic evaluated policy promotion enabled."); }
+        else if (action && action !== "policy") throw new Error("Usage: /learning [policy|rollback|baseline|auto]");
+        else if (action === "policy") console.log(JSON.stringify(learning.status(), null, 2));
+        else ui.say(renderOutcomeReport(buildOutcomeReport(listOutcomes(store))));
+        return;
+      }
+      if (/^\/(?:accept|correct)(?:\s|$)/.test(message.trim())) {
+        const [command, requested] = message.trim().split(/\s+/);
+        const target = requested ?? listOutcomes(store).filter((item) => item.verified).at(-1)?.runId;
+        if (!target) throw new Error("No verified output is available. Use /accept <run-id> or /correct <run-id>.");
+        const updated = setOutcomeUserSignal(store, worker.token(), target, command === "/accept" ? "accepted" : "corrected");
+        if (!updated) throw new Error("No recorded outcome for that run.");
+        learning.refresh();
+        ui.say(`Recorded ${updated.userSignal} for ${updated.runId}. Verification evidence is unchanged.`);
+        return;
+      }
       if (message.trim() === "/runs") {
         console.log(store.listRuns().map((run) => `${run.id} ${run.status} attempt=${run.attempt} ${run.message.slice(0, 100)}`).join("\n"));
         return;
       }
       if (["/deploy", "/deploy-status", "/rollback"].includes(message.trim())) {
+        context.task = classifyTask(`Deployment ${message.trim()}`, loadSpec(dir));
+        context.persist?.();
         const target = deploymentConfig();
         const result = message.trim() === "/deploy"
           ? await deployment.deploy(loadVerifiedArtifact(dir, store), target, context.signal)
@@ -156,8 +186,8 @@ try {
         const state = loadState(dir);
         const spec = loadSpec(dir);
         console.log(`stage: ${state.stage}, ${used()}`);
-      if (state.task) console.log(`route: ${state.task.route}, checks: ${state.task.checks}, policy: ${state.task.policy}\n${state.task.reasons.join("\n")}`);
-      if (state.failure) console.log(`recovery: ${state.failure.kind} -> ${state.failure.recovery}: ${state.failure.reason}`);
+        if (state.task) console.log(`route: ${state.task.route}, checks: ${state.task.checks}, policy: ${state.task.policy}\n${state.task.reasons.join("\n")}`);
+        if (state.failure) console.log(`recovery: ${state.failure.kind} -> ${state.failure.recovery}: ${state.failure.reason}`);
         if (spec) console.log(renderResults(spec, state.results));
         return;
       }
@@ -169,7 +199,7 @@ try {
       if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not set. Put it in .env before starting model work.");
       const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
       await handleMessage({
-        dir, agents, ui, tests, prepare: prepareBackend,
+        dir, agents, ui, tests, prepare: prepareBackend, selectTask: (task) => learning.select(task),
         checks: async (project, mode) => {
           await preview.refresh().catch(() => {});
           const checked = await runBasicChecks(project, undefined, undefined, { mode });
@@ -193,10 +223,18 @@ try {
     }
   }
 
-  const queue = new ProjectQueue(activity, execute, { worker, projectDir: dir, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); } });
+  const queue = new ProjectQueue(activity, execute, {
+    worker, projectDir: dir, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); },
+    onFinished: (run, context, status, error) => {
+      if (!context.task && run.message.trim().startsWith("/")) return;
+      finishOutcome(store, worker.token(), run, context, status, error);
+      const promoted = learning.refresh();
+      if (promoted) activity.publish({ type: "policy.promoted", message: `${promoted.id}: visual=${promoted.visualRoute}. Held-out routing replay passed; live quality is not measured.` });
+    },
+  });
   shutdown = async () => { await queue.close(); await preview.close(); await review.close(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /exit. Browser feedback is queued; approvals stay in this terminal.");
+  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /learning, /accept [run-id], /correct [run-id], /exit. Browser feedback is queued; approvals stay in this terminal.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 

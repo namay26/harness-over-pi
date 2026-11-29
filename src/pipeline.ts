@@ -21,6 +21,7 @@ export interface Deps {
   agents: Agents;
   ui: UI;
   checks: (dir: string, mode?: "full" | "visual") => Promise<CheckResult>;
+  selectTask?: (task: TaskDecision) => TaskDecision;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   prepare?: (dir: string, spec: Spec) => Promise<void>;
   onVerified?: (spec: Spec, results: Result[], revision: string) => Promise<void>;
@@ -69,7 +70,8 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
     const verified = state.stage === "done" && !!previous && !!baseline && !!state.verifiedSource
       && JSON.stringify(baseline) === JSON.stringify(state.verifiedSource)
       && previous.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
-    const task = classifyTask(text, previous, undefined, verified);
+    const baseTask = classifyTask(text, previous, undefined, verified);
+    const task = deps.selectTask?.(baseTask) ?? baseTask;
     if (task.route === "discussion") {
       route(deps, state, task, false);
       const turn = await runStep(deps.dir, `discussion:${execution?.id ?? state.messages.length}`, () => deps.agents.spec({ messages: [...state.messages, text], previous, mode: "discussion" }));
@@ -143,7 +145,8 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     if (sourceProblems.length) throw new Error(`Invalid reference sources: ${sourceProblems.join("; ")}`);
     const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
     const diff = previous ? diffSpec(previous, spec) : null;
-    const task = classifyTask(state.task?.request ?? state.messages.at(-1) ?? "", previous, spec, state.task?.baselineVerified ?? false);
+    const baseTask = classifyTask(state.task?.request ?? state.messages.at(-1) ?? "", previous, spec, state.task?.baselineVerified ?? false);
+    const task = deps.selectTask?.(baseTask) ?? baseTask;
     task.sourceBaseline = state.task?.sourceBaseline;
     route(deps, state, task);
     saveDraft(deps.dir, spec);
@@ -154,10 +157,12 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
 
     const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes")).trim();
     if (["no", "n"].includes(answer.toLowerCase())) {
+      recordFeedback(deps, "scopeCorrections");
       deps.ui.say("Not approved. Type a correction when you are ready.");
       return;
     }
     if (["yes", "y", ""].includes(answer.toLowerCase())) {
+      recordFeedback(deps, "scopeApprovals");
       if (spec.backend!.unsupported.length) {
         recordFailure(deps, state, `Unsupported requirements: ${spec.backend!.unsupported.join("; ")}`, "build");
         deps.ui.say("Cannot build these requirements with the available recipes. Correct the request or explicitly choose a supported alternative; nothing has been built.");
@@ -179,6 +184,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
       deps.ui.say("Approved and saved. Building now; this takes a few minutes.");
       return build(deps, state);
     }
+    recordFeedback(deps, "scopeCorrections");
     state.messages.push(answer);
     state.stage = "spec";
     saveState(deps.dir, state);
@@ -240,12 +246,22 @@ async function build(deps: Deps, state: State): Promise<void> {
   }
 }
 
+// Record scope approval separately from acceptance of the delivered application.
+function recordFeedback(deps: Deps, field: "scopeApprovals" | "scopeCorrections"): void {
+  const execution = executionFor(deps.dir);
+  if (!execution) return;
+  execution.feedback ??= { scopeApprovals: 0, scopeCorrections: 0 };
+  execution.feedback[field]++;
+  execution.persist?.();
+}
+
 // Publish versioned route decisions and bind capability policy to the active execution.
 function route(deps: Deps, state: State, task: TaskDecision, persist = true): void {
   const execution = executionFor(deps.dir);
   if (execution) {
     if (execution.task) Object.assign(execution.task, task);
     else execution.task = task;
+    execution.persist?.();
   }
   if (persist) { state.task = task; saveState(deps.dir, state); }
   const { sourceBaseline: baseline, ...decision } = task;
@@ -256,6 +272,8 @@ function route(deps: Deps, state: State, task: TaskDecision, persist = true): vo
 function recordFailure(deps: Deps, state: State, detail: string, stage: "build" | "checks" | "verify") {
   const decision = classifyFailure(detail, stage);
   state.failure = decision;
+  const execution = executionFor(deps.dir);
+  if (execution) { execution.observation = { verified: false, results: state.results, repairs: state.round, failureKind: decision.kind }; execution.persist?.(); }
   saveState(deps.dir, state);
   deps.onEvent?.({ type: "recovery.routed", message: JSON.stringify(decision) });
   return decision;
@@ -293,6 +311,8 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
   const passed = spec.deliverables.length > 0 && spec.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
   if (!passed) recordFailure(deps, state, state.results.filter((result) => result.status !== "pass").map((result) => result.evidence).join("\n"), "verify");
   if (passed && deps.onVerified) await deps.onVerified(spec, state.results, candidateRevision);
+  const execution = executionFor(deps.dir);
+  if (execution) { execution.observation = { verified: passed, results: state.results, repairs: state.round, failureKind: passed ? undefined : state.failure?.kind }; execution.persist?.(); }
   if (passed) Object.assign(state, { lastFailure: null, failure: undefined, changes: null, verifiedSource: sourceBaseline(deps.dir) });
   enter(deps, state, passed ? "done" : "verify");
   const headline = passed

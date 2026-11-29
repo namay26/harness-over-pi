@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestones 1–5 were reviewed; Milestone 6 is implemented and awaiting review. Milestone 7 has not started.
+Status: approved by the user on 2026-11-29. Milestones 1–6 were reviewed; Milestone 7 is implemented and awaiting review.
 
 ## Objective
 
@@ -340,6 +340,16 @@ Turn useful implementation guidance into candidate recipes. Evaluate candidates 
 ### Scope limit
 
 No fine-tuning, autonomous source rewriting, or unsupported claims of improvement. Connector evaluations are deferred with connector implementation.
+
+### Implementation status
+
+- Added lease-fenced project-local outcome records, per-attempt durable measurements and interrupted-attempt recovery. Captures classification/policy/route, tools, verification, repairs, scope decisions, explicit output feedback, runtime, model calls, tokens and available cost with provenance.
+- Added `/learning` reports grouped by policy/category/route, recurring-failure recommendations and disabled candidate recipe guidance. Project observations stay separate from reusable candidates; no cross-project learning or automatic prompt/source rewrites are enabled.
+- Added bounded visual-route adaptation after five distinct eligible requests. The faster route needs five observations and at least 80% verified, uncorrected completion; otherwise learned selection falls back to full checks. No-op, infrastructure-only and risky tasks cannot manufacture supporting evidence.
+- Added immutable version/evidence snapshots, source/fixture-bound evaluation gates, automatic guarded activation and explicit rollback/baseline controls that pause re-promotion.
+- Added 20 deterministic replay cases (8 training, 12 held-out) across CRUD, authentication, isolation, visual, reference, interrupted, deployment and discussion tasks. Both baseline and conservative candidates passed all routing safety checks. Recipe activation is rejected without separate held-out runtime validation.
+- Validation: 475 tests, TypeScript and diff checks pass. Both replay policies passed 8 training and 12 held-out routing cases with zero mandatory violations. Local CLI report, policy inspection, rollback and automatic-mode smoke checks passed without model or host calls.
+- Live model/app quality, latency/cost improvement and deployed-host learning have not been measured. Replay establishes routing-boundary correctness only; connectors remain deferred.
 
 ## Execution and review process
 

@@ -73,6 +73,7 @@ export function guardExtension(o: {
   onExhausted: (error: BudgetExhausted) => void;
   onCapped?: () => void;
   signal?: AbortSignal;
+  onRequest?: () => void;
 }) {
   const limits = o.limits ?? new RunLimits(Number.POSITIVE_INFINITY);
 
@@ -94,6 +95,7 @@ export function guardExtension(o: {
       }
       try {
         await o.budget.take(o.signal);
+        o.onRequest?.();
       } catch (error) {
         if (!(error instanceof BudgetExhausted)) throw error;
         o.onExhausted(error);
@@ -189,6 +191,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     supportsImages: () => supportsImages(),
     task: () => executionFor(o.projectDir)?.task,
     emit: (event) => {
+      if (event.type === "tool.started" && event.tool) execution?.observe?.({ type: "used", role: o.role, tool: event.tool });
       appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
       o.onEvent?.(event);
     },
@@ -200,7 +203,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guardExtension({
       root: o.root, readable: o.readable, writable: o.writable, containerRoot: o.containerRoot, budget: o.budget, limits,
       onExhausted: (e) => { exhausted = e; }, onCapped: () => { capped = true; },
-      signal: execution?.signal,
+      signal: execution?.signal, onRequest: () => execution?.observe?.({ type: "request" }),
     })],
   });
   await resourceLoader.reload();
@@ -210,13 +213,20 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     settingsManager, resourceLoader, noTools: "builtin", tools: runtime.definitions.map((tool) => tool.name), customTools: runtime.definitions,
     sessionManager: o.resume ? SessionManager.continueRecent(home, sessionDir) : SessionManager.create(home, sessionDir),
   });
-  activate = (names) => session.setActiveToolsByName(names);
+  activate = (names) => { session.setActiveToolsByName(names); execution?.observe?.({ type: "exposed", role: o.role, tools: names }); };
   supportsImages = () => session.model?.input.includes("image") ?? false;
   activate(runtime.registry.activeNames());
   const cancel = () => { void session.abort(); };
   execution?.signal.addEventListener("abort", cancel, { once: true });
 
   session.subscribe((event) => {
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      const usage = event.message.usage;
+      const measured = usage && usage.totalTokens > 0;
+      execution?.observe?.({ type: "response", input: measured ? usage.input + usage.cacheRead + usage.cacheWrite : undefined,
+        output: measured ? usage.output : undefined, costUsd: measured ? usage.cost?.total : undefined,
+        fromProvider: usage?.cost?.totalFromProvider });
+    }
     if (event.type !== "tool_execution_start") return;
     const args = event.args as { command?: string; path?: string } | undefined;
     const detail = (args?.command ?? args?.path ?? "").replace(/\s+/g, " ").slice(0, 100);

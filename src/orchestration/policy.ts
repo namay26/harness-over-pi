@@ -8,7 +8,7 @@ import type { Spec } from "../types.ts";
 export type TaskRoute = "discussion" | "small-change" | "feature";
 export type TaskRisk = "authentication" | "authorization" | "schema" | "dependencies" | "deployment";
 export interface TaskDecision {
-  policy: "mvp-routes-v1";
+  policy: string;
   request: string;
   baselineVerified: boolean;
   route: TaskRoute;

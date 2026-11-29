@@ -35,6 +35,7 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
+| Outcome learning | Project-local measurements, evaluated visual-route preferences, version rollback and disabled recipe candidates |
 | Task routing and recovery | Discussion, bounded CSS changes and full builds; inspectable capability budgets and failure ownership |
 | Test rewrite review | Original/rerun evidence retained; independent review required before rewritten tests count |
 | Local document/design references | Implemented; Chromium import flow, PDF extraction, source citations and model image-capability checks tested |
@@ -95,6 +96,13 @@ At the `>` prompt, describe your app, for example `build me a habit tracker`. Pr
 | `/deploy` | Deploys the current verified artifact to the explicitly configured host |
 | `/deploy-status` | Checks the recorded release and its live HTTP status |
 | `/rollback` | Restores the previous application release when schema hashes match |
+| `/learning` | Shows project-local outcomes, usage, recurring failures and recipe candidates |
+| `/learning policy` | Shows policy versions, evidence and evaluation reports |
+| `/learning rollback` | Restores the previous policy/baseline and pauses automatic promotion |
+| `/learning baseline` | Restores the Milestone 6 policy and pauses automatic promotion |
+| `/learning auto` | Resumes evaluated automatic policy promotion |
+| `/accept [run-id]` | Explicitly marks a delivered output accepted; defaults to the latest verified output |
+| `/correct [run-id]` | Records an output correction without changing verification evidence |
 | `/exit` | Interrupts active work for explicit resume, then quits |
 
 Each project is stored in `workspaces/<name>/`:
@@ -147,7 +155,21 @@ Failures route to application repair, verifier correction, operator environment 
 
 Before triage, tests and original results are archived under `.builder/verification/<attempt>/`. Actual byte changes trigger deterministic checks and a fresh read-only review against the approved checks. Rejected, unavailable or incomplete review leaves affected deliverables **untested**. Approved rewrites preserve original evidence and reviewer reasoning. Review records remain attached on later reruns, so continuing cannot silently turn an unreviewed rewrite into accepted evidence.
 
-This milestone uses deterministic routing. Learning route preferences from outcomes remains Milestone 7. Routing, capability enforcement, recovery ownership and rewrite acceptance are tested with fake models/transports plus actual SDK tool wrappers; live model quality and Docker execution remain separate validation.
+The deterministic policy remains the safety floor. Routing, capability enforcement, recovery ownership and rewrite acceptance are tested with fake models/transports plus actual SDK tool wrappers; live model quality and Docker execution remain separate validation.
+
+## Learning from outcomes
+
+Each execution attempt records its category, policy/route, exposed and used tools, verification results, repair rounds, runtime, model requests, available token usage, and cost source. Measurements persist in the project SQLite database as events arrive; crash recovery records interrupted attempts without inventing success. Costs are provider-reported when supported or catalog estimates when supplied by Pi. Missing/partial usage stays unknown. These figures cover observed model calls, not an entire hosting or tool-provider bill.
+
+Scope approvals/corrections are separate from delivery acceptance. Use `/accept <run-id>` or `/correct <run-id>` for explicit output feedback; a passing test does not imply the user accepted the result. `/learning` compares observed policy/category/route groups and reports recurring failures. Records are capped at the latest 1,000 attempts per project; policy versions retain the latest 50 snapshots. No cross-project data is pooled or uploaded.
+
+The MVP learns one preference: the existing full route versus the existing bounded visual route. The Milestone 6 policy collects bootstrap observations until at least **five distinct eligible visual requests** exist. Requests must have started from verified source and actually exercised the application path; no-ops, unsupported scope, provider/environment/test failures and risky requirements are excluded from adaptation. Multiple attempts of one request count once, using its latest outcome.
+
+A visual preference needs at least five small-route observations and at least 80% independently verified, uncorrected completion. When five full-route observations are available, their observed success rate must not exceed the small route's rate. Otherwise, the learned preference uses full checks. Unknown user feedback is not acceptance; explicit corrections disqualify successful outcomes. These are observational heuristics, not causal evidence of improvement.
+
+Changed preferences become content-addressed policy versions bound to their evidence, evaluator source and fixture hashes. Before automatic activation, they must pass the held-out routing replay. Current weak or stale evidence falls back to full checks. Learning cannot create new routes, relax approval, grant permissions, change verification success, or bypass the CSS/source-risk guards. `/learning rollback` restores the prior version (or baseline) and pauses automatic re-promotion until `/learning auto` is used.
+
+Run `npm run eval:learning` for the 20-case comparison: eight training and twelve held-out cases cover CRUD, authentication, isolation, visual changes, references, interrupted work, deployment and discussion. Reports label this **routing replay**; it does not run generated apps, measure provider quality, or establish cost/latency gains. Reusable recipe guidance is emitted only as disabled candidates backed by distinct verified project runs. Routing replay cannot enable recipes; held-out runtime validation is still required, and guidance is never injected into agent prompts automatically.
 
 ## Durable runs and deployment
 

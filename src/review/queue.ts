@@ -1,3 +1,4 @@
+import { addMetric, newMetrics } from "../learning/metrics.ts";
 import { ProjectActivity } from "./activity.ts";
 import { bindExecution, type ExecutionContext } from "../runs/context.ts";
 import { ProjectWorker } from "../runs/worker.ts";
@@ -12,6 +13,7 @@ interface Options {
   worker?: ProjectWorker;
   projectDir?: string;
   cleanup?: () => Promise<void>;
+  onFinished?: (run: Run, context: QueuedExecution, status: RunStatus, error?: string) => void;
 }
 
 export class ProjectQueue {
@@ -115,11 +117,18 @@ export class ProjectQueue {
       let completed!: () => void;
       const completion = new Promise<void>((resolve) => { completed = resolve; });
       this.activeCompletion = completion;
+      const metrics = newMetrics();
       const context: QueuedExecution = {
+        metrics,
+        observe: (event) => { addMetric(metrics, event); context.persist?.(); },
+        persist: () => store.setValue(`attempt:${run.id}:${run.attempt}`, {
+          metrics, task: context.task, observation: context.observation, feedback: context.feedback,
+        }, this.worker.token()),
         id: run.id, run, resuming: run.attempt > 1, signal: this.controller.signal,
         authorize: () => this.worker.assert(),
         step: (key, status, data) => store.step(run.id, this.worker.token(), key, status, data),
       };
+      context.persist?.();
       const unbind = this.options.projectDir ? bindExecution(this.options.projectDir, context) : () => {};
       let status: RunStatus = "complete";
       let failure: string | undefined;
@@ -143,6 +152,7 @@ export class ProjectQueue {
           }
           unbind();
           store.finish(run.id, this.worker.token(), status, failure);
+          this.options.onFinished?.(run, context, status, failure);
           if (failure) this.activity.publish({ type: "task.failed", message: failure });
           this.activity.setBusy(false);
         } finally {

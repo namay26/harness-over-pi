@@ -1,10 +1,18 @@
+import type { Result } from "../types.ts";
+import type { FailureKind } from "../orchestration/failures.ts";
 import type { TaskDecision } from "../orchestration/policy.ts";
+import type { MetricEvent, RunMetrics } from "../learning/metrics.ts";
 import { resolve } from "node:path";
 
 export interface ExecutionContext {
   id: string;
-  task?: Pick<TaskDecision, "route" | "risks" | "capabilityBudget">;
+  task?: TaskDecision;
+  observation?: { verified: boolean; results: Result[]; repairs: number; failureKind?: FailureKind };
+  feedback?: { scopeApprovals: number; scopeCorrections: number };
+  persist?(): void;
   signal: AbortSignal;
+  metrics?: RunMetrics;
+  observe?(event: MetricEvent): void;
   authorize(): void;
   step?(key: string, status: "running" | "complete" | "failed", data?: unknown): void;
 }
