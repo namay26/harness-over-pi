@@ -155,7 +155,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     deps.ui.say(renderSpec(spec));
     if (diff) deps.ui.say(`Changes:\n${renderChanges(diff)}`);
 
-    const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes")).trim();
+    const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes", "approval")).trim();
     if (["no", "n"].includes(answer.toLowerCase())) {
       recordFeedback(deps, "scopeCorrections");
       deps.ui.say("Not approved. Type a correction when you are ready.");

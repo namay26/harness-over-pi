@@ -1,6 +1,6 @@
 # App Builder
 
-A terminal tool that builds full-stack web apps from a chat, in the style of Lovable or Bolt. It is built in TypeScript on top of the [pi](https://pi.dev) coding agent.
+A local browser workspace with an optional CLI that builds full-stack web apps from a chat, in the style of Lovable or Bolt. It is built in TypeScript on top of the [pi](https://pi.dev) coding agent.
 
 You describe the app you want. It asks a few questions, agrees a list of deliverables with you, builds a Next.js and Postgres app, and runs it locally.
 
@@ -74,8 +74,10 @@ Harness checks also run on macOS. Application containers require Docker.
 3. Start the builder with a project name (lowercase letters, digits and hyphens):
 
    ```bash
-   npm start -- habits
+   npm run ui -- habits
    ```
+
+Open the printed workspace URL (default `http://127.0.0.1:3030`). Requests, questions and plan approvals happen in the browser. The server stays running without terminal input; stop it with Ctrl+C. For terminal input alongside the same workspace, use `npm start -- habits`.
 
 For optional web search, add `TAVILY_API_KEY=...` to the harness `.env` and restart. Public documentation fetching works without a search key. Neither key is passed to generated app containers.
 
@@ -83,7 +85,7 @@ The first build downloads the Docker images and the app's packages, so it takes 
 
 ## Using it
 
-At the `>` prompt, describe your app, for example `build me a habit tracker`. Press Enter at a question to accept the default.
+In the workspace message box, describe your app, for example `build me a habit tracker`. Answer clarification questions in the question panel, then explicitly approve, decline, or correct the plan. The optional CLI also accepts these requests at its `>` prompt.
 
 | Command | What it does |
 |---|---|
@@ -127,17 +129,25 @@ Add `-v` to also delete the app's database.
 
 ## Live review and browser feedback
 
-Starting the CLI prints a review URL (default `http://127.0.0.1:3030`). The page shows the live development preview, current activity, changed files, browser screenshots when captured, and preview errors. Spec approval and clarification answers stay in the terminal.
+Starting `npm run ui -- <project>` or the CLI prints a workspace URL (default `http://127.0.0.1:3030`). The page shows the live development preview, current activity, changed files, browser screenshots when captured, and preview errors. Spec approval and clarification answers are available in the browser, including when the optional CLI is running.
 
 Builder tool completions trigger source-change detection, including changes made through the shell. Updates are debounced, copied into `.builder/preview/app/`, and served by a separate `web-dev` service on port 3001. Each source revision restarts that development server before readiness is checked; its build output is separate from production/test output. The user page refreshes after readiness. Readiness does not mean deliverables passed verification.
 
-The feedback box queues the next request, tagged with the preview revision. CLI messages and feedback run through a single queue and the existing spec approval flow. Queued browser feedback is saved in SQLite; it never starts a second application writer.
+The conversation composer queues a request, tagged with the preview revision when available. Browser and CLI requests run through a single queue and the existing spec approval flow. Queued browser feedback is saved in SQLite; it never starts a second application writer.
 
-Use **Restore working source checkpoint** when an update fails. Restoration is disabled during an active task, saves the displaced source under `.builder/before-restore/`, and clears old verification results. Database schema/data are not rolled back or reapplied during restoration. Type `continue` to check the restored source against the currently approved spec. Checkpoints represent development readiness, not independent verification.
+Use **Restore working source checkpoint** when an update fails. Restoration is disabled during an active task, saves the displaced source under `.builder/before-restore/`, and clears old verification results. Database schema/data are not rolled back or reapplied during restoration. Use **Continue run** (or type `continue` in the CLI) to check the restored source against the currently approved spec. Checkpoints represent development readiness, not independent verification.
 
 Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
 
-Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On server shutdown the local workspace closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+
+## Browser workspace
+
+The minimal frontend includes conversation and a message composer, pending questions and explicit plan approval, a live preview, Activity, References, Runs and Results panels. Import supporting files, cancel a run, continue interrupted work, restore a source checkpoint, and record acceptance/correction from the page. Deployment buttons use the existing configured target and verified-artifact checks; credentials and cloud provisioning remain operator-managed.
+
+Conversation, run history and results survive reload/restart. Question IDs reject stale or duplicate answers. An interrupted question is discarded at restart and reissued when saved work is continued. Empty browser approvals are rejected; CLI Enter-to-approve remains available. New requests can queue while work is active, and typed drafts survive live event updates. Discussion text cannot execute slash commands; explicit workspace controls map to an allowlist of existing actions.
+
+The server binds only to loopback, validates Host/Origin and JSON bounds, and serves one selected project per worker. This is a local workspace, without platform accounts or a multi-project dashboard. Start a different project with a different name (and port if running simultaneously).
 
 ## Adaptive routing
 

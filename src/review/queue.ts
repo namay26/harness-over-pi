@@ -42,7 +42,7 @@ export class ProjectQueue {
   }
 
   enqueue(message: string): void {
-    if (this.stopped) return;
+    if (this.stopped) throw new Error("The workspace worker stopped. Restart it before submitting another action.");
     this.worker.assert();
     if (!message.trim()) message = "continue";
     if (message.trim().toLowerCase() === "continue" && !this.running) {

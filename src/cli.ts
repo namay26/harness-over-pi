@@ -16,6 +16,7 @@ import type { ToolEvent } from "./tools/registry.ts";
 import { runBasicChecks } from "./verify/basic.ts";
 import { missingTests, removeTests, runTests } from "./verify/runner.ts";
 import { renderResults } from "./verify/stage.ts";
+import { InteractionBroker } from "./review/interactions.ts";
 import { ProjectActivity } from "./review/activity.ts";
 import { ProjectQueue, type QueuedExecution } from "./review/queue.ts";
 import { startReviewServer } from "./review/server.ts";
@@ -37,7 +38,8 @@ import { VercelDeploymentManager, type VercelDeployConfig } from "./deploy/verce
 import { usesSupabase, requireSupabase, readSupabaseConfig, supabaseSchemaHash, writeSupabaseRuntime } from "./backend/supabase.ts";
 import { freezeVerifiedArtifact, loadVerifiedArtifact } from "./runs/artifacts.ts";
 
-const name = process.argv[2] ?? "app";
+const webOnly = process.argv.includes("--web");
+const name = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "app";
 const dir = projectPath(name);
 const store = new RunStore(dir);
 const worker = new ProjectWorker(store);
@@ -58,41 +60,28 @@ try {
   const activity = new ProjectActivity(dir, { store, lease: () => worker.token() });
   const preview = new PreviewSupervisor({ dir, activity });
   const references = new ReferenceStore(dir);
+  const interactions = new InteractionBroker({ onChange: (question) => activity.setQuestion(question) });
+  activity.onAnswer = (id, text) => interactions.answer(id, text);
   const reviewPort = Number(process.env.REVIEW_PORT ?? 3030);
   if (!Number.isInteger(reviewPort) || reviewPort < 1024 || reviewPort > 65535) throw new Error("REVIEW_PORT must be between 1024 and 65535.");
   const review = await startReviewServer({
     store: activity, projectDir: dir, port: reviewPort, references, authorize: () => worker.assert(),
     onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
   });
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  let answer: ((text: string | null) => void) | undefined;
-  let inputClosed = false;
-
-  // Reserve terminal lines for an active approval/question; other input enters the work queue.
-  function read(prompt: string): Promise<string | null> {
-    if (inputClosed) return Promise.resolve(null);
-    process.stdout.write(prompt);
-    const signal = executionFor(dir)?.signal;
-    signal?.throwIfAborted();
-    return new Promise((resolve, reject) => {
-      const aborted = () => { answer = undefined; reject(signal?.reason ?? new Error("Run cancelled.")); };
-      answer = (text) => { signal?.removeEventListener("abort", aborted); answer = undefined; resolve(text); };
-      signal?.addEventListener("abort", aborted, { once: true });
-    });
-  }
-
+  const rl = webOnly ? undefined : createInterface({ input: process.stdin, output: process.stdout });
   const ui: UI = {
     say(text) {
       console.log(`\n${text}`);
-      activity.publish({ type: "message", message: text.slice(-6000) });
+      activity.addMessage("assistant", text);
     },
-    async ask(question, fallback) {
-      activity.publish({ type: "task.question", message: `${question}\nAnswer in the terminal. Default: ${fallback}` });
-      const text = await read(`\n${question}\n[Enter = ${fallback}] > `);
-      if (text === null) throw new Error("Input closed before the question was answered.");
-      return text.trim() || fallback;
+    async ask(question, fallback, kind = "question") {
+      if (!webOnly) process.stdout.write(`\n${question}\n[Enter = ${fallback}] > `);
+      return interactions.ask({ text: question, fallback, kind, signal: executionFor(dir)?.signal });
     },
-    async confirm(text) { return (await read(`\n${text} [yes/no] > `))?.trim().toLowerCase() === "yes"; },
+    async confirm(text) {
+      if (!webOnly) process.stdout.write(`\n${text} [yes/no] > `);
+      return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: executionFor(dir)?.signal })).trim().toLowerCase() === "yes";
+    },
   };
 
   const onTool = (line: string) => console.log(`  · ${line}`);
@@ -255,25 +244,40 @@ try {
       if (promoted) activity.publish({ type: "policy.promoted", message: `${promoted.id}: visual=${promoted.visualRoute}. Held-out routing replay passed; live quality is not measured.` });
     },
   });
-  shutdown = async () => { await queue.close(); await preview.close(); await review.close(); };
+  activity.onAction = (action) => queue.enqueue(action === "continue" ? "continue" : `/${action}`);
+  shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /accept [run-id], /correct [run-id], /exit. Browser feedback is queued; approvals stay in this terminal.");
+  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 
   await new Promise<void>((resolve) => {
-    rl.on("line", (line) => {
-      if (line.trim() === "/exit") rl.close();
-      else if (line.trim() === "/cancel") void queue.cancel().catch((error) => console.error(error.message));
-      else if (answer) { const receive = answer; answer = undefined; receive(line); }
-      else { try { queue.enqueue(line); } catch (error) { console.error((error as Error).message); } }
-    });
-    rl.on("close", () => {
-      inputClosed = true;
-      answer?.(null);
-      answer = undefined;
+    let closing = false;
+    const finish = () => {
+      if (closing) return;
+      closing = true;
+      process.off("SIGINT", finish);
+      process.off("SIGTERM", finish);
+      rl?.close();
       resolve();
+    };
+    process.once("SIGINT", finish);
+    process.once("SIGTERM", finish);
+    rl?.on("line", (line) => {
+      if (line.trim() === "/exit") finish();
+      else if (line.trim() === "/cancel") void queue.cancel().catch((error) => console.error(error.message));
+      else {
+        try {
+          const pending = interactions.snapshot();
+          if (pending) activity.answer(pending.id, line);
+          else {
+            if (!line.trim().startsWith("/")) activity.addMessage("user", line.trim() || "Continue saved work");
+            queue.enqueue(line);
+          }
+        } catch (error) { console.error((error as Error).message); }
+      }
     });
+    rl?.once("close", finish);
   });
 } finally {
   await shutdown?.();

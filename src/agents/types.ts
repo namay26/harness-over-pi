@@ -15,6 +15,6 @@ export interface Agents {
 
 export interface UI {
   say(text: string): void;
-  ask(question: string, fallback: string): Promise<string>;
+  ask(question: string, fallback: string, kind?: "question" | "approval"): Promise<string>;
   confirm(text: string): Promise<boolean>;
 }

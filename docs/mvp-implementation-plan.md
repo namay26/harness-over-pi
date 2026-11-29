@@ -362,6 +362,16 @@ Implemented at the user's request after Milestone 7:
 - Validation: 515 tests, TypeScript and diff checks pass. Generated Supabase auth/storage applications passed production Next.js builds and Chromium auth-boundary checks. Temporary native PostgreSQL checks passed test-reset guard and two-user item/upload/storage RLS scenarios.
 - No Supabase or Vercel account was configured and no cloud deployment was performed. Full account-backed signup/storage/promotion/rollback validation remains outstanding. See `docs/supabase-vercel.md` for setup and explicit migration/test cleanup steps.
 
+## Minimal browser workspace extension
+
+Implemented at the user's request:
+
+- Added browser-first startup with `npm run ui -- <project>`, keeping the same local HTTP server and optional CLI. No extra frontend framework or build process.
+- Added conversation/composer, clarification/approval controls, preview, activity, references, runs, results, cancellation, resume/recovery and explicit deployment actions.
+- Added a single pending-interaction broker shared by browser and terminal, unique question IDs, cancellation cleanup and rejection of stale/duplicate/empty browser approvals.
+- Retained SQLite conversation/history, one writer, bounded JSON, loopback/Origin protections and existing deployment verification. Credentials, project provisioning and schema setup remain operator-managed.
+- Validation: 529 tests and TypeScript checks pass. Real Chromium workflow checks covered request → question → decline → resume → approve → simulated build/verification → preview/results, references, cancellation, reload persistence and input drafts during SSE updates. Desktop and mobile layouts were visually checked; browser smoke used simulated agents/checks, not a new live model build.
+
 ## Execution and review process
 
 1. Obtain approval for this plan before feature implementation.

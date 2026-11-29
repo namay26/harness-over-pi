@@ -3,7 +3,7 @@ import { lstat, open } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { ReferenceStore, ReferenceSummary } from "../references/store.ts";
-import type { ReviewStore } from "./activity.ts";
+import type { ReviewStore, WorkspaceAction } from "./activity.ts";
 import { reviewPage } from "./page.ts";
 
 interface Options {
@@ -107,6 +107,28 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         res.on("close", () => { unsubscribe(); clearInterval(heartbeat); streams.delete(res); });
       } else if (req.method === "GET" && url.pathname.startsWith("/screenshots/")) {
         await screenshot(projectDir, url.pathname.slice("/screenshots/".length), res);
+      } else if (req.method === "POST" && url.pathname === "/messages") {
+        if (!store.queueMessage) throw new HttpError(503, "Workspace messaging is unavailable.");
+        const value = await readJson(req, 32_768) as Record<string, unknown>;
+        if (!value || typeof value.text !== "string" || !value.text.trim() || value.text.length > 4000) throw new HttpError(400, "Requests must contain 1–4000 characters.");
+        if (value.text.trim().startsWith("/")) throw new HttpError(400, "Use workspace controls for actions.");
+        json(res, 202, { queued: store.queueMessage(value.text.trim()) });
+      } else if (req.method === "POST" && url.pathname === "/answers") {
+        const value = await readJson(req, 32_768) as Record<string, unknown>;
+        if (!value || typeof value.id !== "string" || typeof value.text !== "string" || value.text.length > 4000) throw new HttpError(400, "Provide a question ID and an answer of up to 4000 characters.");
+        const question = store.snapshot().question;
+        if (!store.answer || question?.id !== value.id) throw new HttpError(409, "This question is no longer waiting for an answer. Refresh and answer the current question.");
+        if (["approval", "confirmation"].includes(question.kind) && !value.text.trim()) throw new HttpError(400, "Choose an explicit answer or enter a correction.");
+        store.answer(value.id, value.text);
+        json(res, 200, { answered: true });
+      } else if (req.method === "POST" && url.pathname === "/actions") {
+        const value = await readJson(req) as Record<string, unknown>;
+        const allowed = ["continue", "preview", "deploy", "deploy-status", "rollback", "accept", "correct"];
+        if (!value || typeof value.action !== "string" || !allowed.includes(value.action)) throw new HttpError(400, "Unknown workspace action.");
+        if (!store.action) throw new HttpError(503, "Workspace controls are unavailable.");
+        if (store.snapshot().busy || store.snapshot().question) throw new HttpError(409, "Answer the pending question, wait for the run, or cancel it first.");
+        store.action(value.action as WorkspaceAction);
+        json(res, 202, { queued: true });
       } else if (req.method === "POST" && url.pathname === "/feedback") {
         const value = await readJson(req);
         const text = value && typeof value === "object" && "text" in value ? value.text : undefined;
