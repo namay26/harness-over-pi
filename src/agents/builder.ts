@@ -5,6 +5,9 @@ import { dirname, join } from "node:path";
 import type { Budget } from "../budget.ts";
 import { hashFolder } from "../files.ts";
 import { compose } from "../sandbox/docker.ts";
+import type { PreviewSupervisor } from "../preview/supervisor.ts";
+import { createBrowserTools } from "../tools/browser.ts";
+import type { ToolEvent } from "../tools/registry.ts";
 import { createRoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks } from "./shared.ts";
 import type { Agents } from "./types.ts";
@@ -38,6 +41,9 @@ export function createBuilderAgent(o: {
   exec?: typeof compose;
   createSession?: typeof createRoleSession;
   onTool?: (line: string) => void;
+  onEvent?: (event: ToolEvent) => void;
+  preview?: PreviewSupervisor;
+  onScreenshot?: (result: { data: string; revision: string; role: "builder" | "verifier" }) => void;
 }): Agents["build"] {
   const exec = o.exec ?? compose;
   const appDir = join(o.projectDir, "app");
@@ -51,11 +57,17 @@ export function createBuilderAgent(o: {
       operations: containerBash(o.projectDir, exec), exposeSessionEnvironment: false,
     });
     const appLogs = appLogsTool(o.projectDir, exec);
+    const browser = createBrowserTools({
+      projectDir: o.projectDir, role: "builder", exec,
+      revision: () => o.preview?.revision() ?? appHash(),
+      prepare: o.preview ? () => o.preview!.refresh() : undefined,
+      onScreenshot: o.onScreenshot,
+    });
 
     const session = await (o.createSession ?? createRoleSession)({
       role: "builder", projectDir: o.projectDir, root: appDir, containerRoot: "/app", systemPrompt: PROMPT,
-      tools: ["read", "write", "edit", "bash", "app_logs"], customTools: [bash, appLogs],
-      resume: true, budget: o.budget, onTool: o.onTool,
+      tools: ["read", "write", "edit", "bash", "app_logs"], customTools: [bash, appLogs, ...browser, ...o.preview?.tools() ?? []],
+      resume: true, budget: o.budget, onTool: o.onTool, onEvent: o.onEvent,
     });
     /** Runs a task and insists that it changes the app, so "done" is never just a claim. */
     const mustChange = async (task: string, before: string) => {

@@ -5,8 +5,9 @@ Where things are
   other working directory you are told about; do not look for it.
 - Create and change files with write and edit, not with shell heredocs.
 - bash runs in a Linux container, already in the app folder.
-- No server is running while you work, so do not try to call the app over HTTP. app_logs shows the
-  log of the last preview, if there was one.
+- The harness owns the live development preview. Request preview.manage and browser.interact
+  when you need to inspect it. Call preview_start before browser_open; use browser screenshots,
+  interactions and diagnostics to investigate UI problems. app_logs shows the production preview log.
 
 Stack (already set up, do not recreate it)
 - Next.js 16 App Router in src/app, TypeScript, Tailwind 4.

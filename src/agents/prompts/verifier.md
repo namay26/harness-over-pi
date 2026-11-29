@@ -23,6 +23,8 @@ Writing tests
 Tools
 - read: app source under app/, and your tests under e2e/. Use relative paths.
 - page_snapshot shows what a page contains. app_logs shows server errors. db_query reads data.
+- Request browser.interact to explore the isolated test app with browser_open, browser_click,
+  browser_fill, browser_inspect and browser_screenshot. Exploration is evidence, not a test verdict.
 - You have few turns. Write each file in one go.
 - You cannot run tests and must not try: the harness runs them after you finish. Never write scripts
   or configuration; only test files under e2e/tests/ are accepted. When they are written, stop.

@@ -31,6 +31,8 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Building a new app from nothing | Confirmed once with a small notes app (3 of 3 deliverables). The run had to be resumed after a stalled model request, which is now timed out |
 | Follow-up changes to a built app | Implemented. Not yet run with a real model |
 | Deployment to production | Not built yet |
+| Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
+| Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 
 Known limits:
 
@@ -80,7 +82,7 @@ At the `>` prompt, describe your app, for example `build me a habit tracker`. Pr
 |---|---|
 | `continue` | Resumes a run that stopped, for example at the request limit |
 | `/status` | Shows the stage, the result of each deliverable and requests used today |
-| `/preview` | Restarts the local preview of a built app |
+| `/preview` | Prepares the live development preview and prints the review URL |
 | `/exit` | Quits |
 
 Each project is stored in `workspaces/<name>/`:
@@ -100,6 +102,20 @@ docker compose -p builder-habits down
 ```
 
 Add `-v` to also delete the app's database.
+
+## Live review and browser feedback
+
+Starting the CLI prints a review URL (default `http://127.0.0.1:3030`). The page shows the live development preview, current activity, changed files, browser screenshots when captured, and preview errors. Spec approval and clarification answers stay in the terminal.
+
+Builder tool completions trigger source-change detection, including changes made through the shell. Updates are debounced, copied into `.builder/preview/app/`, and served by a separate `web-dev` service on port 3001. Each source revision restarts that development server before readiness is checked; its build output is separate from production/test output. The user page refreshes after readiness. Readiness does not mean deliverables passed verification.
+
+The feedback box queues the next request, tagged with the preview revision. CLI messages and feedback run through a single queue and the existing spec approval flow. Queued browser feedback is saved in `.builder/feedback.json`; it never starts a second application writer.
+
+Use **Restore working source checkpoint** when an update fails. Restoration is disabled during an active task, saves the displaced source under `.builder/before-restore/`, and clears old verification results. Database schema/data are not rolled back or reapplied during restoration. Type `continue` to check the restored source against the currently approved spec. Checkpoints represent development readiness, not independent verification.
+
+Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
+
+Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
 
 ## Tools and capabilities
 

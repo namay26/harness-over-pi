@@ -10,6 +10,7 @@ import { Budget, BudgetExhausted } from "../budget.ts";
 import { config, type Role } from "../config.ts";
 import { fileRefusal } from "../tools/files.ts";
 import { createToolRuntime } from "../tools/runtime.ts";
+import type { ToolEvent } from "../tools/registry.ts";
 import { RunLimits } from "./limits.ts";
 import { watchStall } from "./watchdog.ts";
 
@@ -144,6 +145,7 @@ export interface RoleSessionOptions {
   finished?: () => boolean;
   /** One short line per tool call, so a long run is visibly doing something. */
   onTool?: (line: string) => void;
+  onEvent?: (event: ToolEvent) => void;
 }
 
 export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSession> {
@@ -178,7 +180,10 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     tools: [...rootedFileTools(o.tools, o.root, o.finished), ...o.customTools],
     initialTools: o.tools,
     onActiveTools: (names) => activate(names),
-    emit: (event) => appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`),
+    emit: (event) => {
+      appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+      o.onEvent?.(event);
+    },
   });
   const resourceLoader = new DefaultResourceLoader({
     cwd: home, agentDir: PI_HOME, settingsManager,

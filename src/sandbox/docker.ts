@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 
-const PASSED_THROUGH = ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "WEB_PORT"];
+const PASSED_THROUGH = ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "WEB_PORT", "DEV_PORT"];
 
 /** Only what docker needs. The model key must never reach docker or a container. */
 export function dockerEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -17,6 +17,7 @@ export interface ComposeOptions {
   onData?: (data: Buffer) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxOutputChars?: number;
 }
 
 export function compose(dir: string, args: string[], opts: ComposeOptions = {}): Promise<{ code: number; output: string }> {
@@ -26,7 +27,7 @@ export function compose(dir: string, args: string[], opts: ComposeOptions = {}):
     });
     let output = "";
     const collect = (data: Buffer) => {
-      output = (output + data.toString()).slice(-200_000);
+      output = (output + data.toString()).slice(-(opts.maxOutputChars ?? 200_000));
       opts.onData?.(data);
     };
     child.stdout.on("data", collect);

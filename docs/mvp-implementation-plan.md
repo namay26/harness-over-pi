@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestone 1 is implemented and awaiting review; later milestones have not started.
+Status: approved by the user on 2026-11-29. Milestone 1 was reviewed; Milestone 2 is implemented and awaiting review. Milestone 3 and later have not started.
 
 ## Objective
 
@@ -120,6 +120,16 @@ The builder investigates its development preview. The verifier uses its own brow
 ### Scope limit
 
 Functional UI only. Element selection, screenshot annotations, and simultaneous preserved preview servers are deferred.
+
+### Implementation checkpoint
+
+- Added a debounced development preview using a separate source copy, revisioned activity events, readiness checks, and working source checkpoints.
+- Added role-isolated persistent browser tools with semantic interactions, screenshots, console/network evidence, origin restrictions, and revision-change reloads.
+- Added a local review page with SSE updates, embedded preview, queued feedback, errors, screenshots, and source restoration.
+- CLI and browser feedback share one application work queue; approvals remain in the terminal.
+- Restoration preserves a source backup, leaves database schema/data unchanged, and invalidates old verification results.
+- Validation: 244 tests and TypeScript checks pass. A real Chromium smoke test exercised browser interactions, screenshots, diagnostic evidence, origin rejection, and the review page's iframe, SSE updates, feedback queue, errors, and restoration controls.
+- Docker/Postgres are unavailable here. Compose orchestration, preview preparation, and source restoration were tested with fakes; a complete Docker-backed app build remains to be exercised.
 
 ## Milestone 3: Backend recommendation and maintained recipes
 

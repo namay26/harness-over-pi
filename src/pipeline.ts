@@ -6,12 +6,14 @@ import { loadDraft, loadSpec, loadState, saveDraft, saveSpec, saveState } from "
 import type { Result, Spec, Stage, State } from "./types.ts";
 import type { CheckResult } from "./verify/basic.ts";
 import { renderResults, verifyDeliverables } from "./verify/stage.ts";
+import type { ReviewEvent } from "./review/activity.ts";
 
 export interface Deps {
   dir: string;
   agents: Agents;
   ui: UI;
   checks: (dir: string) => Promise<CheckResult>;
+  onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   tests: {
     missing(dir: string, spec: Spec): string[];
     remove(dir: string, ids: string[]): void;
@@ -59,6 +61,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
     state.messages.push(text);
     state.stage = "spec";
     saveState(deps.dir, state);
+    deps.onEvent?.({ type: "stage.changed", stage: "spec" });
   }
 
   let spec = await draft(deps, state, before);
@@ -161,6 +164,7 @@ async function build(deps: Deps, state: State): Promise<void> {
 function enter(deps: Deps, state: State, stage: Stage): void {
   state.stage = stage;
   saveState(deps.dir, state);
+  deps.onEvent?.({ type: "stage.changed", stage });
 }
 
 /** Returns what the builder must fix, or null when there is nothing more for it to do. */
@@ -176,6 +180,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
 
   enter(deps, state, "verify");
   state.results = await verifyDeliverables(deps, spec);
+  deps.onEvent?.({ type: "verification.completed", message: renderResults(spec, state.results) });
   const failed = state.results.filter((r) => r.status === "fail");
   if (failed.length > 0) {
     saveState(deps.dir, state);

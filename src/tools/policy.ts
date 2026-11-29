@@ -10,6 +10,8 @@ export const CAPABILITIES: Record<string, Capability> = {
   "tests.edit": capability("tests.edit", "Edit verification tests only", ["verifier"], ["write"]),
   "sandbox.shell": capability("sandbox.shell", "Run commands in the development container", ["builder"], ["write", "external"], 310_000),
   "app.diagnostics": capability("app.diagnostics", "Read application logs and accessible page content", ["builder", "verifier"], ["read"], 130_000),
+  "preview.manage": capability("preview.manage", "Prepare the development preview", ["builder"], ["write"], 600_000),
+  "browser.interact": capability("browser.interact", "Investigate the role's app preview with a persistent browser", ["builder", "verifier"], ["read", "write"], 180_000),
   "database.inspect": capability("database.inspect", "Inspect the isolated test database with read-only queries", ["verifier"], ["read"], 35_000),
   "repository.inspect": capability("repository.inspect", "Search permitted project source and retrieve matching lines", ALL, ["read"]),
   "web.search": capability("web.search", "Search public documentation using Tavily; requires TAVILY_API_KEY", ALL, ["read", "external"]),
@@ -37,6 +39,9 @@ export function capabilityForTool(name: string, role: Role): Capability {
     db_query: "database.inspect", db_schema: "database.inspect",
     repo_search: "repository.inspect", web_search: "web.search", web_fetch: "web.fetch",
     request_capabilities: "capabilities.request",
+    preview_start: "preview.manage",
+    browser_open: "browser.interact", browser_click: "browser.interact", browser_fill: "browser.interact",
+    browser_inspect: "browser.interact", browser_screenshot: "browser.interact",
   };
   const found = CAPABILITIES[ids[name] ?? ""];
   if (!found) throw new Error(`Tool has no capability policy: ${name}`);

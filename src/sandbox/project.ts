@@ -3,7 +3,10 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TEMPLATE = fileURLToPath(new URL("../../template", import.meta.url));
-const HARNESS_OWNED = ["compose.yaml", "e2e/package.json", "e2e/playwright.config.ts", "e2e/fixtures.ts", "e2e/snapshot.mjs"];
+const HARNESS_OWNED = [
+  "compose.yaml", "e2e/package.json", "e2e/playwright.config.ts", "e2e/fixtures.ts", "e2e/snapshot.mjs",
+  "e2e/browser-server.mjs", "e2e/browser-client.mjs",
+];
 
 export interface Project {
   dir: string;

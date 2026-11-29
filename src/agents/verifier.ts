@@ -7,6 +7,8 @@ import { hashFolder, listFiles } from "../files.ts";
 import { compose } from "../sandbox/docker.ts";
 import { resetTestApp, TEST_SERVICE } from "../sandbox/testApp.ts";
 import { createDatabaseTools } from "../tools/database.ts";
+import { createBrowserTools } from "../tools/browser.ts";
+import type { ToolEvent } from "../tools/registry.ts";
 import { ensureTestPackages, missingTests } from "../verify/runner.ts";
 import { createRoleSession, type RoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks, textResult } from "./shared.ts";
@@ -40,6 +42,9 @@ export function createVerifierAgent(o: {
   exec?: typeof compose;
   createSession?: typeof createRoleSession;
   onTool?: (line: string) => void;
+  onEvent?: (event: ToolEvent) => void;
+  revision?: () => string;
+  onScreenshot?: (result: { data: string; revision: string; role: "builder" | "verifier" }) => void;
 }): Pick<Agents, "writeTests" | "triage"> {
   const { projectDir } = o;
   const exec = o.exec ?? compose;
@@ -62,8 +67,16 @@ export function createVerifierAgent(o: {
     const session = await (o.createSession ?? createRoleSession)({
       role: "verifier", projectDir, root: projectDir, systemPrompt: PROMPT,
       readable: [join(projectDir, "app"), join(projectDir, "e2e")], writable: [testsDir],
-      tools: ["read", "write", "edit", ...tools.map((t) => t.name)], customTools: tools,
-      resume: false, budget: o.budget, onTool: o.onTool, finished,
+      tools: ["read", "write", "edit", ...tools.map((t) => t.name)],
+      customTools: [...tools, ...createBrowserTools({
+        projectDir, role: "verifier", exec, revision: o.revision,
+        onScreenshot: o.onScreenshot,
+        prepare: async () => {
+          const started = await exec(projectDir, ["up", "-d", "--wait", TEST_SERVICE], { timeoutMs: 120_000 });
+          if (started.code !== 0) throw new Error(`Test app could not start: ${started.output.slice(-2000)}`);
+        },
+      })],
+      resume: false, budget: o.budget, onTool: o.onTool, onEvent: o.onEvent, finished,
     });
     try {
       return await work(session);
