@@ -6,6 +6,7 @@ import { compose } from "../sandbox/docker.ts";
 import { PUSH_SCHEMA, schemaApplied } from "../sandbox/database.ts";
 import { ProjectActivity } from "../review/activity.ts";
 import { captureSource, writeSource, type SourceSnapshot } from "./source.ts";
+import { assertExecution, executionFor, delay } from "../runs/context.ts";
 import { loadState, saveState } from "../state.ts";
 
 interface PreviewOptions {
@@ -23,14 +24,16 @@ function schemaSource(source: SourceSnapshot): string {
 }
 
 // Wait for a healthy app response without following redirects outside the preview.
-async function probePreview(url: string): Promise<boolean> {
+async function probePreview(url: string, signal?: AbortSignal): Promise<boolean> {
   for (let attempt = 0; attempt < 40; attempt++) {
+    signal?.throwIfAborted();
     try {
-      const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(2000) });
+      const timeout = AbortSignal.timeout(2000);
+      const response = await fetch(url, { redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
       await response.body?.cancel();
       if (response.status >= 200 && response.status < 400) return true;
     } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await delay(500, signal);
   }
   return false;
 }
@@ -68,7 +71,7 @@ export class PreviewSupervisor {
   }
 
   observe(): void {
-    if (this.closed) return;
+    if (this.closed || executionFor(this.o.dir)?.signal.aborted) return;
     try {
       const next = captureSource(join(this.o.dir, "app"));
       this.observationError = undefined;
@@ -88,6 +91,7 @@ export class PreviewSupervisor {
 
   async refresh(): Promise<void> {
     if (this.closed) throw new Error("Preview supervisor is closed.");
+    assertExecution(this.o.dir);
     clearTimeout(this.timer);
     this.observe();
     clearTimeout(this.timer);
@@ -96,6 +100,12 @@ export class PreviewSupervisor {
       this.pending = this.reconcile().finally(() => { this.pending = undefined; });
     }
     return this.pending;
+  }
+
+  async quiesce(): Promise<void> {
+    clearTimeout(this.timer);
+    await this.pending?.catch(() => {});
+    clearTimeout(this.timer);
   }
 
   async close(): Promise<void> {
@@ -146,9 +156,11 @@ export class PreviewSupervisor {
         clearTimeout(this.timer);
         if (this.observationError) throw this.observationError;
         if (source.revision !== this.source?.revision) continue;
+        assertExecution(this.o.dir);
         writeSource(join(this.o.dir, ".builder", "preview", "app"), source);
         await this.command(["up", "-d", "--wait", "--force-recreate", "web-dev"]);
-        const ready = await (this.o.probe ?? probePreview)(this.url);
+        const ready = await (this.o.probe ?? probePreview)(this.url, executionFor(this.o.dir)?.signal);
+        assertExecution(this.o.dir);
         this.observe();
         clearTimeout(this.timer);
         if (this.observationError) throw this.observationError;
@@ -168,6 +180,7 @@ export class PreviewSupervisor {
   }
 
   private checkpoint(source: SourceSnapshot): void {
+    assertExecution(this.o.dir);
     if (this.working?.revision === source.revision) return;
     const base = join(this.o.dir, ".builder", "checkpoints");
     writeSource(join(base, source.revision), source);
@@ -179,6 +192,7 @@ export class PreviewSupervisor {
   }
 
   private async restore(): Promise<void> {
+    assertExecution(this.o.dir);
     if (!this.working) throw new Error("No working source checkpoint is available.");
     const base = join(this.o.dir, ".builder", "before-restore");
     mkdirSync(base, { recursive: true });

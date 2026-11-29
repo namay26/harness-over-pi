@@ -42,7 +42,7 @@ describe("review feedback work queue", () => {
     queue.enqueue("broken");
     activity.queueFeedback("repair");
     await queue.idle();
-    expect(calls).toEqual(["broken", "repair"]);
+    expect(calls).toEqual(["broken", "Feedback:\nrepair"]);
     expect(activity.snapshot().events.some((event) => event.type === "task.failed")).toBe(true);
     expect(activity.snapshot().busy).toBe(false);
     await queue.close();

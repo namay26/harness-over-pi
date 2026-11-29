@@ -33,4 +33,17 @@ describe("Budget", () => {
     await next;
     expect(done).toBe(true);
   });
+  it("cancels a throttled request without consuming another request", async () => {
+    vi.useFakeTimers();
+    const budget = new Budget(file(), 100);
+    for (let i = 0; i < 20; i++) await budget.take();
+    const controller = new AbortController();
+    const pending = budget.take(controller.signal);
+    const rejected = expect(pending).rejects.toThrow("stop");
+    controller.abort(new Error("stop"));
+    await rejected;
+    expect(budget.used()).toBe(20);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
 });

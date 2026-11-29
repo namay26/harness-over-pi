@@ -1,6 +1,35 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Spec, State } from "./types.ts";
+import { RunStore, type Lease } from "./runs/store.ts";
+import { assertExecution } from "./runs/context.ts";
+
+const stores = new Map<string, { store: RunStore; lease: () => Lease }>();
+
+// Bind production state writes to the worker's fenced SQLite connection.
+export function bindStateStore(dir: string, store: RunStore, lease: () => Lease): () => void {
+  const key = resolve(dir);
+  stores.set(key, { store, lease });
+  return () => { stores.delete(key); };
+}
+
+// Use SQLite as authority and import legacy JSON once, retaining the old files.
+function value<T>(dir: string, key: string, legacy: string, next?: T): T | null {
+  const bound = stores.get(resolve(dir));
+  const store = bound?.store ?? new RunStore(dir);
+  try {
+    if (next !== undefined) {
+      assertExecution(dir);
+      store.setValue(key, next, bound?.lease());
+      return next;
+    }
+    const saved = store.getValue<T>(key);
+    if (saved !== undefined) return saved;
+    const old = readJson<T>(legacy);
+    if (old !== null) store.setValue(key, old, bound?.lease());
+    return old;
+  } finally { if (!bound) store.close(); }
+}
 
 export function readJson<T>(file: string): T | null {
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null;
@@ -18,14 +47,14 @@ const specFile = (dir: string) => join(dir, ".builder", "spec.json");
 const draftFile = (dir: string) => join(dir, ".builder", "draft.json");
 
 export function loadState(dir: string): State {
-  return readJson<State>(stateFile(dir)) ?? {
+  return value<State>(dir, "state", stateFile(dir)) ?? {
     stage: "spec", round: 0, specVersion: 0, results: [], sessions: {}, messages: [], lastFailure: null, changes: null,
   };
 }
 
-export const saveState = (dir: string, state: State) => writeJson(stateFile(dir), state);
-export const loadSpec = (dir: string) => readJson<Spec>(specFile(dir));
-export const saveSpec = (dir: string, spec: Spec) => writeJson(specFile(dir), spec);
+export const saveState = (dir: string, state: State) => { value(dir, "state", stateFile(dir), state); };
+export const loadSpec = (dir: string) => value<Spec>(dir, "spec", specFile(dir));
+export const saveSpec = (dir: string, spec: Spec) => { value(dir, "spec", specFile(dir), spec); };
 /** A draft waiting for approval. spec.json only ever holds what the user approved. */
-export const loadDraft = (dir: string) => readJson<Spec>(draftFile(dir));
-export const saveDraft = (dir: string, spec: Spec) => writeJson(draftFile(dir), spec);
+export const loadDraft = (dir: string) => value<Spec>(dir, "draft", draftFile(dir));
+export const saveDraft = (dir: string, spec: Spec) => { value(dir, "draft", draftFile(dir), spec); };

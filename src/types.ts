@@ -61,6 +61,7 @@ export interface Result {
 export type Stage = "spec" | "approval" | "build" | "checks" | "verify" | "done";
 
 export interface State {
+  runId?: string;
   stage: Stage;
   round: number;
   specVersion: number;

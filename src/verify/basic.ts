@@ -2,8 +2,12 @@
 // edited package.json script cannot turn a check into a no-op.
 import { PUSH_SCHEMA, schemaApplied } from "../sandbox/database.ts";
 import { compose, waitForWeb } from "../sandbox/docker.ts";
+import { captureSource } from "../preview/source.ts";
+import { executionFor } from "../runs/context.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
-export type CheckResult = { ok: true; url: string } | { ok: false; step: string; output: string };
+export type CheckResult = { ok: true; url: string; revision?: string } | { ok: false; step: string; output: string };
 
 const TAIL = 4000;
 const APP_STEPS = [
@@ -22,14 +26,17 @@ export async function runBasicChecks(dir: string, exec = compose, probe = waitFo
   };
 
   await must(["up", "-d", "--wait", "db"]);
+  let revision: string | undefined;
   for (const command of APP_STEPS) {
+    if (command.includes("build") && existsSync(join(dir, "app"))) revision = captureSource(join(dir, "app")).revision;
     const { code, output } = await run(["run", "--rm", "shell", ...command]);
     const failed = code !== 0 || (command === PUSH_SCHEMA && !schemaApplied(output));
     if (failed) return { ok: false, step: command.join(" "), output: output.slice(-TAIL) };
+    if (revision && captureSource(join(dir, "app")).revision !== revision) return { ok: false, step: "source changed during build", output: "Run the checks again against stable source." };
   }
   await must(["up", "-d", "--force-recreate", "web"]);
-  const { url, status } = await probe();
-  if (status >= 200 && status < 400) return { ok: true, url };
+  const { url, status } = await probe(executionFor(dir)?.signal);
+  if (status >= 200 && status < 400) return { ok: true, url, ...(revision ? { revision } : {}) };
   const { output } = await run(["logs", "--no-color", "--tail", "60", "web"]);
   const step = status === 0 ? "preview did not answer" : `GET / returned ${status}`;
   return { ok: false, step, output: output.slice(-TAIL) };

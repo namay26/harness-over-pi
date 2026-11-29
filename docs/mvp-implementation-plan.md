@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestones 1–3 were reviewed; Milestone 4 is implemented and awaiting review. Milestone 5 and later have not started.
+Status: approved by the user on 2026-11-29. Milestones 1–4 were reviewed; Milestone 5 is implemented and awaiting review. Milestones 6 and later have not started.
 
 ## Objective
 
@@ -257,6 +257,15 @@ Detect schema changes and block destructive production migration operations rath
 ### Scope limit
 
 One host and deployment per project. No autoscaling, custom-domain UI, automatic database rollback, or connector provisioning. Live deployment requires operator-provided host access and hosting configuration.
+
+### Implementation status
+
+- Added SQLite state/spec/draft storage, legacy JSON import, durable CLI/feedback requests, stage attempts, events and deployment effects; Pi transcripts are retained.
+- Added worker leases with fenced database writes and process-liveness checks, explicit interrupted-run resume, cancellation, and project-wide container cleanup including one-off jobs. Checks and interrupted agent stages may replay; arbitrary shell effects are not exactly-once operations.
+- Added frozen verification artifacts with source/spec/schema fingerprints, lockfile requirements, secret/link rejection and deploy-time integrity checks.
+- Added explicit `/deploy`, `/deploy-status` and `/rollback` commands for one SSH/Docker Compose host, candidate smoke checks, persistent database/uploads, same-schema rollback, and production schema-change refusal.
+- Validation: 392 tests and TypeScript checks pass, including real child-process kill/reopen recovery, competing-process leases, JSON migration, queue resume/cancellation, artifact integrity and deployment transport scenarios. CLI status/history survived a clean restart; unconfigured deployment returned an actionable error without network work.
+- Remote deployment remains unconfigured at the user's request. Live Docker/SSH host acceptance is deferred; transport tests do not establish live deployment correctness.
 
 ## Milestone 6: Adaptive orchestration
 

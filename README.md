@@ -30,7 +30,8 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Browser verification | Working with a real model. A demo habit tracker passed all 5 deliverables |
 | Building a new app from nothing | Confirmed once with a small notes app (3 of 3 deliverables). The run had to be resumed after a stalled model request, which is now timed out |
 | Follow-up changes to a built app | Implemented. Not yet run with a real model |
-| Deployment to production | Not built yet |
+| Durable runs and cancellation | SQLite persistence, fenced worker ownership, explicit resume and cancellation implemented |
+| Deployment to production | Single-host SSH/Docker path implemented and transport-tested; host unconfigured, live validation deferred |
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
@@ -46,11 +47,11 @@ Known limits:
 
 You need:
 
-- Node.js 22.19 or newer
+- Node.js 24.11.1 or newer (built-in SQLite)
 - Docker with Docker Compose, with the Docker daemon running
 - An [OpenRouter](https://openrouter.ai) API key
 
-It has been run on Linux only.
+Harness checks also run on macOS. Application containers require Docker.
 
 1. Install the dependencies:
 
@@ -87,15 +88,20 @@ At the `>` prompt, describe your app, for example `build me a habit tracker`. Pr
 | `/preview` | Prepares the live development preview and prints the review URL |
 | `/import <local path>` | Imports a document or design reference without starting a build |
 | `/references` | Lists imported references and their stable IDs |
-| `/exit` | Quits |
+| `/runs` | Lists recent durable requests, statuses and attempts |
+| `/cancel` | Cancels active work and stops project containers while preserving data |
+| `/deploy` | Deploys the current verified artifact to the explicitly configured host |
+| `/deploy-status` | Checks the recorded release and its live HTTP status |
+| `/rollback` | Restores the previous application release when schema hashes match |
+| `/exit` | Interrupts active work for explicit resume, then quits |
 
 Each project is stored in `workspaces/<name>/`:
 
 | Path | Contents |
 |---|---|
 | `app/` | The generated app |
-| `.builder/spec.json` | The approved deliverables |
-| `.builder/state.json` | The current stage, used to resume |
+| `.builder/harness.sqlite` | Approved/draft specs, stages, runs, attempts, steps, events, feedback, artifact references and deployment journal |
+| `.builder/artifacts/` | Frozen verified application source |
 | `.builder/sessions/` | Transcripts of the agent sessions |
 
 The preview keeps running after you quit. To stop it:
@@ -113,13 +119,40 @@ Starting the CLI prints a review URL (default `http://127.0.0.1:3030`). The page
 
 Builder tool completions trigger source-change detection, including changes made through the shell. Updates are debounced, copied into `.builder/preview/app/`, and served by a separate `web-dev` service on port 3001. Each source revision restarts that development server before readiness is checked; its build output is separate from production/test output. The user page refreshes after readiness. Readiness does not mean deliverables passed verification.
 
-The feedback box queues the next request, tagged with the preview revision. CLI messages and feedback run through a single queue and the existing spec approval flow. Queued browser feedback is saved in `.builder/feedback.json`; it never starts a second application writer.
+The feedback box queues the next request, tagged with the preview revision. CLI messages and feedback run through a single queue and the existing spec approval flow. Queued browser feedback is saved in SQLite; it never starts a second application writer.
 
 Use **Restore working source checkpoint** when an update fails. Restoration is disabled during an active task, saves the displaced source under `.builder/before-restore/`, and clears old verification results. Database schema/data are not rolled back or reapplied during restoration. Type `continue` to check the restored source against the currently approved spec. Checkpoints represent development readiness, not independent verification.
 
 Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
 
 Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+
+## Durable runs and deployment
+
+One worker owns each project. State lives in `.builder/harness.sqlite` with WAL journaling; legacy state/spec/draft JSON and pending feedback are imported once and retained. Pi transcripts remain under `.builder/sessions/`. Keep the SQLite database and its WAL/SHM files together while the worker is running; stop the worker before copying a workspace backup.
+
+After a crash, startup first stops project-labelled Docker containers, including one-off build processes, then marks active runs interrupted. It refuses to recover if container cleanup fails or the prior process is still alive. `continue` explicitly resumes saved stages; queued requests persist across restarts. A new requirement supersedes an older waiting request. Fix rounds retain the existing three-round bound. Checks and interrupted agent stages can replay; arbitrary shell actions are not guaranteed exactly once.
+
+Use `/cancel` or **Cancel active run** in the review page. Model work, rate-limit waits and local subprocesses receive cancellation, then project containers are stopped before the run is marked cancelled. Database and upload volumes are retained. `/exit` marks active work interrupted so it can resume after restart. Local development containers may need `/preview` to start again after cancellation.
+
+Successful verification freezes the exact checked source with its lockfile, approved-spec hash and schema hash. `/deploy` refuses changed source, changed requirements, incomplete verification, altered artifacts, local `.env` files or source symlinks. Deployment is an explicit terminal operation; feedback cannot invoke deployment commands.
+
+Deployment remains **unconfigured** until an operator supplies a Linux host. See [single-host deployment setup](src/deploy/README.md) for remote environment requirements. Configure `workspaces/<project>/.builder/deploy.json`:
+
+```json
+{
+  "sshHost": "app-host",
+  "directory": "/srv/my-app",
+  "projectName": "my-app",
+  "port": 3000,
+  "baseUrl": "https://app.example.com",
+  "environmentFile": "/srv/my-app.env"
+}
+```
+
+The remote environment file is provisioned separately and never copied from harness credentials. Deployments install locked dependencies, prepare an initial empty database, build a versioned release, smoke-check a loopback candidate, then promote and check the public URL. The journal records completed stages for retry; repeated successful deployment requests reuse their record. Database/uploads persist across releases. Subsequent schema changes are blocked pending operator migration. Rollback changes the application version and does not restore data. Cancellation during remote promotion may require operator reconciliation before retrying.
+
+SQLite/process recovery and deployment transports are tested locally. No live Docker host deployment has been validated in this environment.
 
 ## Documents and design references
 

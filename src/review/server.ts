@@ -11,6 +11,7 @@ interface Options {
   projectDir: string;
   port?: number;
   references?: Pick<ReferenceStore, "list" | "import">;
+  authorize?: () => void;
   onReferenceImported?: (reference: ReferenceSummary) => void;
 }
 
@@ -69,7 +70,7 @@ async function screenshot(projectDir: string, name: string, res: ServerResponse)
 }
 
 // Start the local review UI and its feedback and event endpoints.
-export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported }: Options): Promise<{ url: string; close(): Promise<void> }> {
+export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported, authorize }: Options): Promise<{ url: string; close(): Promise<void> }> {
   const streams = new Set<ServerResponse>();
   let boundPort = port;
   const server = createServer((req, res) => {
@@ -81,6 +82,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
       if (!allowedHosts.includes(req.headers.host ?? "")) throw new HttpError(403, "Invalid review host.");
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
       if (req.method === "POST") {
+        authorize?.();
         const origin = req.headers.origin;
         if (origin && origin !== `http://${req.headers.host}`) throw new HttpError(403, "Cross-origin writes are not allowed.");
       }
@@ -130,6 +132,11 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         const reference = await references.import(input.name.trim(), data);
         onReferenceImported?.(reference);
         json(res, 201, { reference });
+      } else if (req.method === "POST" && url.pathname === "/cancel") {
+        await readJson(req);
+        if (!store.cancel) throw new HttpError(503, "Cancellation is unavailable.");
+        await store.cancel();
+        json(res, 200, { cancelled: true });
       } else if (req.method === "POST" && url.pathname === "/restore") {
         await readJson(req);
         if (store.snapshot().busy) throw new HttpError(409, "Wait for the active build before restoring.");

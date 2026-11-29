@@ -7,6 +7,7 @@ import { ToolRegistry, type ToolEvent, type ToolScope } from "./registry.ts";
 import { createWebTools } from "./web.ts";
 import { createReferenceTools } from "./references.ts";
 import { ReferenceStore } from "../references/store.ts";
+import { assertExecution } from "../runs/context.ts";
 
 interface RuntimeOptions {
   scope: ToolScope;
@@ -47,6 +48,7 @@ export function createToolRuntime(o: RuntimeOptions) {
         ? undefined : "Web search unavailable: set TAVILY_API_KEY in the harness environment and retry."
         : tool.name === "reference_image" ? () => supportsImages() ? undefined : "Active model does not support image input; configure an image-capable model." : undefined,
       authorize: (params) => {
+        assertExecution(o.scope.project);
         const refusal = fileRefusal(tool.name === "repo_search" ? repositoryAccess : o.access, tool.name, params);
         if (refusal) throw new Error(refusal);
       },

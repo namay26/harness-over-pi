@@ -10,6 +10,9 @@ import type { ReviewEvent } from "./review/activity.ts";
 import { describeBackend, withBackend } from "./backend/recommend.ts";
 import { ReferenceStore } from "./references/store.ts";
 import { validateReferenceSources } from "./references/sources.ts";
+import { assertExecution, executionFor, runStep } from "./runs/context.ts";
+import { join } from "node:path";
+import { captureSource } from "./preview/source.ts";
 
 export interface Deps {
   dir: string;
@@ -18,6 +21,7 @@ export interface Deps {
   checks: (dir: string) => Promise<CheckResult>;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   prepare?: (dir: string, spec: Spec) => Promise<void>;
+  onVerified?: (spec: Spec, results: Result[], revision: string) => Promise<void>;
   tests: {
     missing(dir: string, spec: Spec): string[];
     remove(dir: string, ids: string[]): void;
@@ -50,11 +54,15 @@ export function renderSpec(spec: Spec): string {
 
 export async function handleMessage(deps: Deps, message: string): Promise<void> {
   const state = loadState(deps.dir);
+  assertExecution(deps.dir);
+  const execution = executionFor(deps.dir);
+  if (execution) state.runId = execution.id;
   const text = message.trim();
   const resume = RESUME.includes(text.toLowerCase());
 
   const before = state.stage;
   if (resume) {
+    saveState(deps.dir, state);
     const waiting = state.stage === "approval" ? loadDraft(deps.dir) : null;
     if (waiting) return approve(deps, state, waiting);
     if (["build", "checks", "verify"].includes(state.stage)) return build(deps, state);
@@ -90,7 +98,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
 /** Returns nothing when the spec agent only replied, which changes no stage. */
 async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | undefined> {
   const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
-  const turn = await deps.agents.spec({ messages: state.messages, previous });
+  const turn = await runStep(deps.dir, `spec:${state.specVersion}:${state.messages.length}`, () => deps.agents.spec({ messages: state.messages, previous }));
   if (turn.spec) return withBackend(turn.spec);
   if (!previous || !turn.reply) throw new Error("The spec agent returned no spec.");
   deps.ui.say(turn.reply);
@@ -165,8 +173,8 @@ async function build(deps: Deps, state: State): Promise<void> {
 
   for (;;) {
     if (state.stage === "build") {
-      await deps.prepare?.(deps.dir, withBackend(spec));
-      await deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null });
+      await runStep(deps.dir, `prepare:${state.specVersion}:${state.round}`, async () => deps.prepare?.(deps.dir, withBackend(spec)));
+      await runStep(deps.dir, `build:${state.specVersion}:${state.round}`, () => deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null }));
       enter(deps, state, "checks");
     }
     const failure = await judge(deps, state, spec);
@@ -194,7 +202,7 @@ function enter(deps: Deps, state: State, stage: Stage): void {
 async function judge(deps: Deps, state: State, spec: Spec): Promise<string | null> {
   state.results = [];
   deps.ui.say("Running checks: install, database, types, build, preview.");
-  const checked = await deps.checks(deps.dir);
+  const checked = await runStep(deps.dir, `checks:${state.specVersion}:${state.round}`, () => deps.checks(deps.dir));
   if (!checked.ok) {
     enter(deps, state, "checks");
     deps.ui.say(`${checked.step} failed.`);
@@ -202,7 +210,8 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
   }
 
   enter(deps, state, "verify");
-  state.results = await verifyDeliverables(deps, spec);
+  const candidateRevision = deps.onVerified ? checked.revision ?? captureSource(join(deps.dir, "app")).revision : "";
+  state.results = await runStep(deps.dir, `verify:${state.specVersion}:${state.round}`, () => verifyDeliverables(deps, spec));
   deps.onEvent?.({ type: "verification.completed", message: renderResults(spec, state.results) });
   const failed = state.results.filter((r) => r.status === "fail");
   if (failed.length > 0) {
@@ -211,6 +220,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
   }
 
   const passed = state.results.every((r) => r.status === "pass");
+  if (passed && deps.onVerified) await deps.onVerified(spec, state.results, candidateRevision);
   if (passed) Object.assign(state, { lastFailure: null, changes: null });
   enter(deps, state, passed ? "done" : "verify");
   const headline = passed

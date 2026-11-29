@@ -13,6 +13,8 @@ import { createToolRuntime } from "../tools/runtime.ts";
 import type { ToolEvent } from "../tools/registry.ts";
 import { RunLimits } from "./limits.ts";
 import { watchStall } from "./watchdog.ts";
+import { assertExecution, executionFor } from "../runs/context.ts";
+import { setTimeout as delay } from "node:timers/promises";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const PI_HOME = join(REPO, ".pi-home");
@@ -70,6 +72,7 @@ export function guardExtension(o: {
   limits?: RunLimits;
   onExhausted: (error: BudgetExhausted) => void;
   onCapped?: () => void;
+  signal?: AbortSignal;
 }) {
   const limits = o.limits ?? new RunLimits(Number.POSITIVE_INFINITY);
 
@@ -90,7 +93,7 @@ export function guardExtension(o: {
         return;
       }
       try {
-        await o.budget.take();
+        await o.budget.take(o.signal);
       } catch (error) {
         if (!(error instanceof BudgetExhausted)) throw error;
         o.onExhausted(error);
@@ -149,6 +152,8 @@ export interface RoleSessionOptions {
 }
 
 export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSession> {
+  assertExecution(o.projectDir);
+  const execution = executionFor(o.projectDir);
   // The session lives in a harness folder so that nothing the builder writes is ever loaded by pi.
   const home = join(o.projectDir, ".builder");
   const sessionDir = join(home, "sessions", o.role);
@@ -174,7 +179,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   let supportsImages = () => model(config.models[o.role]).input.includes("image");
   const runtime = createToolRuntime({
     scope: {
-      role: o.role, project: o.projectDir, resource: o.root, run: randomUUID(),
+      role: o.role, project: o.projectDir, resource: o.root, run: execution?.id ?? randomUUID(),
       environment: o.role === "verifier" ? "test" : "development",
     },
     access: o,
@@ -194,6 +199,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guardExtension({
       root: o.root, readable: o.readable, writable: o.writable, containerRoot: o.containerRoot, budget: o.budget, limits,
       onExhausted: (e) => { exhausted = e; }, onCapped: () => { capped = true; },
+      signal: execution?.signal,
     })],
   });
   await resourceLoader.reload();
@@ -206,6 +212,8 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   activate = (names) => session.setActiveToolsByName(names);
   supportsImages = () => session.model?.input.includes("image") ?? false;
   activate(runtime.registry.activeNames());
+  const cancel = () => { void session.abort(); };
+  execution?.signal.addEventListener("abort", cancel, { once: true });
 
   session.subscribe((event) => {
     if (event.type !== "tool_execution_start") return;
@@ -216,6 +224,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
 
   const driver: Driver = {
     async prompt(text) {
+      assertExecution(o.projectDir);
       if (o.budget.used() >= o.budget.limit) throw new BudgetExhausted();
       exhausted = undefined;
       capped = false;
@@ -234,6 +243,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
         unwatch();
       }
       if (exhausted) throw exhausted;
+      assertExecution(o.projectDir);
       if (stalled) return `stalled: no reply from the model for ${config.stallMs / 1000} seconds`;
       if (capped) {
         // Not a failure: the checks and tests judge whatever was done.
@@ -247,9 +257,9 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   };
 
   return {
-    run: (prompt) => runWithFallback(driver, prompt),
+    run: (prompt) => runWithFallback(driver, prompt, (ms) => delay(ms, undefined, { signal: execution?.signal })),
     sessionFile: session.sessionFile,
     lastText: () => session.getLastAssistantText(),
-    dispose: () => session.dispose(),
+    dispose: () => { execution?.signal.removeEventListener("abort", cancel); session.dispose(); },
   };
 }

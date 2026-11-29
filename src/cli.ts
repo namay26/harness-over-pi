@@ -9,154 +9,212 @@ import type { Agents, UI } from "./agents/types.ts";
 import { Budget, BudgetExhausted } from "./budget.ts";
 import { config } from "./config.ts";
 import { handleMessage } from "./pipeline.ts";
-import { createProject } from "./sandbox/project.ts";
-import { loadSpec, loadState } from "./state.ts";
+import { createProject, projectPath } from "./sandbox/project.ts";
+import { bindStateStore, loadSpec, loadState, readJson } from "./state.ts";
 import type { Spec } from "./types.ts";
 import type { ToolEvent } from "./tools/registry.ts";
 import { runBasicChecks } from "./verify/basic.ts";
 import { missingTests, removeTests, runTests } from "./verify/runner.ts";
 import { renderResults } from "./verify/stage.ts";
 import { ProjectActivity } from "./review/activity.ts";
-import { ProjectQueue } from "./review/queue.ts";
+import { ProjectQueue, type QueuedExecution } from "./review/queue.ts";
 import { startReviewServer } from "./review/server.ts";
 import { PreviewSupervisor } from "./preview/supervisor.ts";
 import { captureSource } from "./preview/source.ts";
 import { prepareBackend } from "./backend/recipes.ts";
 import { ReferenceStore, importReferencePath } from "./references/store.ts";
+import { RunStore } from "./runs/store.ts";
+import { ProjectWorker } from "./runs/worker.ts";
+import { executionFor } from "./runs/context.ts";
+import { stopExecutionContainers } from "./sandbox/docker.ts";
+import { DeploymentManager, type DeployConfig } from "./deploy/index.ts";
+import { freezeVerifiedArtifact, loadVerifiedArtifact } from "./runs/artifacts.ts";
 
-if (!process.env.OPENROUTER_API_KEY) {
-  console.error("OPENROUTER_API_KEY is not set. Put it in .env and start with: npm start -- <project>");
-  process.exit(1);
-}
-
-const { dir } = createProject(process.argv[2] ?? "app");
-const budget = new Budget(resolve("workspaces", ".usage.json"), config.dailyRequestLimit);
-const activity = new ProjectActivity(dir);
-const preview = new PreviewSupervisor({ dir, activity });
-const references = new ReferenceStore(dir);
-const reviewPort = Number(process.env.REVIEW_PORT ?? 3030);
-if (!Number.isInteger(reviewPort) || reviewPort < 1024 || reviewPort > 65535) throw new Error("REVIEW_PORT must be between 1024 and 65535.");
-const review = await startReviewServer({
-  store: activity, projectDir: dir, port: reviewPort, references,
-  onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
-});
-const rl = createInterface({ input: process.stdin, output: process.stdout });
-let answer: ((text: string | null) => void) | undefined;
-let inputClosed = false;
-
-// Reserve terminal lines for an active approval/question; other input enters the work queue.
-function read(prompt: string): Promise<string | null> {
-  if (inputClosed) return Promise.resolve(null);
-  process.stdout.write(prompt);
-  return new Promise((resolve) => { answer = resolve; });
-}
-
-const ui: UI = {
-  say(text) {
-    console.log(`\n${text}`);
-    activity.publish({ type: "message", message: text.slice(-6000) });
-  },
-  async ask(question, fallback) {
-    activity.publish({ type: "task.question", message: `${question}\nAnswer in the terminal. Default: ${fallback}` });
-    const text = await read(`\n${question}\n[Enter = ${fallback}] > `);
-    if (text === null) throw new Error("Input closed before the question was answered.");
-    return text.trim() || fallback;
-  },
-  async confirm(text) { return (await read(`\n${text} [yes/no] > `))?.trim().toLowerCase() === "yes"; },
-};
-
-const onTool = (line: string) => console.log(`  · ${line}`);
-const onEvent = (event: ToolEvent) => {
-  if (event.role === "builder" && ["tool.completed", "tool.failed"].includes(event.type)) preview.observe();
-  activity.publish({ type: event.type, role: event.role, revision: preview.revision(), message: event.tool ?? event.capability });
-};
-const onScreenshot = ({ data, revision, role }: { data: string; revision: string; role: "builder" | "verifier" }) => {
-  const base = join(dir, ".builder", "screenshots");
-  mkdirSync(base, { recursive: true });
-  const name = `${role}-${randomUUID()}.png`;
-  writeFileSync(join(base, name), Buffer.from(data, "base64"));
-  activity.setScreenshot({ url: `/screenshots/${name}`, revision, role });
-};
-const agents: Agents = {
-  spec: createSpecAgent({ projectDir: dir, budget }),
-  build: createBuilderAgent({ projectDir: dir, budget, onTool, onEvent, preview, onScreenshot }),
-  ...createVerifierAgent({ projectDir: dir, budget, onTool, onEvent, onScreenshot,
-    revision: () => captureSource(join(dir, "app")).revision }),
-};
-const tests = {
-  missing: (project: string, spec: Spec) => missingTests(join(project, "e2e"), spec),
-  remove: (project: string, ids: string[]) => removeTests(join(project, "e2e"), ids),
-  run: runTests,
-};
-const used = () => `${budget.used()}/${budget.limit} model requests used today`;
-
-// Serialize CLI messages and browser feedback through the existing approval pipeline.
-async function execute(message: string): Promise<void> {
-  try {
-    if (message.trim() === "/import") throw new Error("Usage: /import <local file path>");
-    if (message.trim().startsWith("/import ")) {
-      let path = message.trim().slice("/import ".length).trim();
-      if ((path.startsWith('"') && path.endsWith('"')) || (path.startsWith("'") && path.endsWith("'"))) path = path.slice(1, -1);
-      const imported = await importReferencePath(references, path);
-      ui.say(`Imported ${imported.id}: ${imported.name} (${imported.kind}). Ask in your next prompt to use this reference.`);
-      activity.publish({ type: "reference.imported", message: `${imported.id}: ${imported.name}` });
-      return;
-    }
-    if (message.trim() === "/references") {
-      ui.say(references.list().map((reference) => `${reference.id}: ${reference.name} (${reference.kind})`).join("\n") || "No references imported. Use /import <local path> or the review page.");
-      return;
-    }
-    if (message.trim() === "/status") {
-      const state = loadState(dir);
-      const spec = loadSpec(dir);
-      console.log(`stage: ${state.stage}, ${used()}`);
-      if (spec) console.log(renderResults(spec, state.results));
-      return;
-    }
-    if (message.trim() === "/preview") {
-      await preview.refresh();
-      console.log(`Live preview: ${preview.url}\nReview: ${review.url}`);
-      return;
-    }
-    await handleMessage({
-      dir, agents, ui, tests, prepare: prepareBackend,
-      checks: async (project) => {
-        await preview.refresh().catch(() => {});
-        const checked = await runBasicChecks(project);
-        preview.observe();
-        return checked;
-      },
-      onEvent: (event) => activity.publish({ ...event, revision: captureSource(join(dir, "app")).revision }),
-    }, message);
-  } catch (error) {
-    const detail = error instanceof BudgetExhausted ? `${error.message} Type 'continue' after that.` : (error as Error).message;
-    ui.say(`Error: ${detail}`);
-    activity.publish({ type: "task.failed", message: detail });
-  } finally {
-    if (!message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
-    console.log(`\n(${used()})\n> `);
+const name = process.argv[2] ?? "app";
+const dir = projectPath(name);
+const store = new RunStore(dir);
+const worker = new ProjectWorker(store);
+const unbindState = bindStateStore(dir, store, () => worker.token());
+let shutdown: (() => Promise<void>) | undefined;
+try {
+  if (worker.recovered) {
+    console.log("Recovering interrupted execution: stopping leftover project containers first.");
+    await stopExecutionContainers(dir);
+    worker.assert();
   }
+  worker.recover();
+  createProject(name);
+  const budget = new Budget(resolve("workspaces", ".usage.json"), config.dailyRequestLimit);
+  const activity = new ProjectActivity(dir, { store, lease: () => worker.token() });
+  const preview = new PreviewSupervisor({ dir, activity });
+  const references = new ReferenceStore(dir);
+  const reviewPort = Number(process.env.REVIEW_PORT ?? 3030);
+  if (!Number.isInteger(reviewPort) || reviewPort < 1024 || reviewPort > 65535) throw new Error("REVIEW_PORT must be between 1024 and 65535.");
+  const review = await startReviewServer({
+    store: activity, projectDir: dir, port: reviewPort, references, authorize: () => worker.assert(),
+    onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
+  });
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let answer: ((text: string | null) => void) | undefined;
+  let inputClosed = false;
+
+  // Reserve terminal lines for an active approval/question; other input enters the work queue.
+  function read(prompt: string): Promise<string | null> {
+    if (inputClosed) return Promise.resolve(null);
+    process.stdout.write(prompt);
+    const signal = executionFor(dir)?.signal;
+    signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const aborted = () => { answer = undefined; reject(signal?.reason ?? new Error("Run cancelled.")); };
+      answer = (text) => { signal?.removeEventListener("abort", aborted); answer = undefined; resolve(text); };
+      signal?.addEventListener("abort", aborted, { once: true });
+    });
+  }
+
+  const ui: UI = {
+    say(text) {
+      console.log(`\n${text}`);
+      activity.publish({ type: "message", message: text.slice(-6000) });
+    },
+    async ask(question, fallback) {
+      activity.publish({ type: "task.question", message: `${question}\nAnswer in the terminal. Default: ${fallback}` });
+      const text = await read(`\n${question}\n[Enter = ${fallback}] > `);
+      if (text === null) throw new Error("Input closed before the question was answered.");
+      return text.trim() || fallback;
+    },
+    async confirm(text) { return (await read(`\n${text} [yes/no] > `))?.trim().toLowerCase() === "yes"; },
+  };
+
+  const onTool = (line: string) => console.log(`  · ${line}`);
+  const onEvent = (event: ToolEvent) => {
+    if (event.role === "builder" && ["tool.completed", "tool.failed"].includes(event.type)) preview.observe();
+    activity.publish({ type: event.type, role: event.role, revision: preview.revision(), message: event.tool ?? event.capability });
+  };
+  const onScreenshot = ({ data, revision, role }: { data: string; revision: string; role: "builder" | "verifier" }) => {
+    const base = join(dir, ".builder", "screenshots");
+    mkdirSync(base, { recursive: true });
+    const name = `${role}-${randomUUID()}.png`;
+    writeFileSync(join(base, name), Buffer.from(data, "base64"));
+    activity.setScreenshot({ url: `/screenshots/${name}`, revision, role });
+  };
+  const agents: Agents = {
+    spec: createSpecAgent({ projectDir: dir, budget }),
+    build: createBuilderAgent({ projectDir: dir, budget, onTool, onEvent, preview, onScreenshot }),
+    ...createVerifierAgent({ projectDir: dir, budget, onTool, onEvent, onScreenshot,
+      revision: () => captureSource(join(dir, "app")).revision }),
+  };
+  const tests = {
+    missing: (project: string, spec: Spec) => missingTests(join(project, "e2e"), spec),
+    remove: (project: string, ids: string[]) => removeTests(join(project, "e2e"), ids),
+    run: runTests,
+  };
+  const used = () => `${budget.used()}/${budget.limit} model requests used today`;
+
+  const deployment = new DeploymentManager({
+    projectDir: dir,
+    authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
+    journal: { get: (key) => store.getEffect(key), put: (key, value) => store.putEffect(key, value, worker.token()) },
+  });
+
+  // Require explicit operator configuration before any remote deployment action.
+  function deploymentConfig(): DeployConfig {
+    const value = readJson<DeployConfig>(join(dir, ".builder", "deploy.json"));
+    if (!value) throw new Error("Deployment is unconfigured. See src/deploy/README.md and create .builder/deploy.json when a host is ready.");
+    return value;
+  }
+
+  // Serialize CLI messages and browser feedback through the approval pipeline.
+  async function execute(message: string, context: QueuedExecution): Promise<"waiting" | "complete" | void> {
+    try {
+      if (message.trim() === "/runs") {
+        console.log(store.listRuns().map((run) => `${run.id} ${run.status} attempt=${run.attempt} ${run.message.slice(0, 100)}`).join("\n"));
+        return;
+      }
+      if (["/deploy", "/deploy-status", "/rollback"].includes(message.trim())) {
+        const target = deploymentConfig();
+        const result = message.trim() === "/deploy"
+          ? await deployment.deploy(loadVerifiedArtifact(dir, store), target, context.signal)
+          : message.trim() === "/rollback" ? await deployment.rollback(target, context.signal)
+          : await deployment.status(target, context.signal);
+        ui.say(result ? `${result.stage}: ${result.revision} at ${result.url}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No deployment recorded.");
+        return;
+      }
+      if (message.trim() === "/import") throw new Error("Usage: /import <local file path>");
+      if (message.trim().startsWith("/import ")) {
+        let path = message.trim().slice("/import ".length).trim();
+        if ((path.startsWith('"') && path.endsWith('"')) || (path.startsWith("'") && path.endsWith("'"))) path = path.slice(1, -1);
+        const imported = await importReferencePath(references, path);
+        ui.say(`Imported ${imported.id}: ${imported.name} (${imported.kind}). Ask in your next prompt to use this reference.`);
+        activity.publish({ type: "reference.imported", message: `${imported.id}: ${imported.name}` });
+        return;
+      }
+      if (message.trim() === "/references") {
+        ui.say(references.list().map((reference) => `${reference.id}: ${reference.name} (${reference.kind})`).join("\n") || "No references imported. Use /import <local path> or the review page.");
+        return;
+      }
+      if (message.trim() === "/status") {
+        const state = loadState(dir);
+        const spec = loadSpec(dir);
+        console.log(`stage: ${state.stage}, ${used()}`);
+        if (spec) console.log(renderResults(spec, state.results));
+        return;
+      }
+      if (message.trim() === "/preview") {
+        await preview.refresh();
+        console.log(`Live preview: ${preview.url}\nReview: ${review.url}`);
+        return;
+      }
+      if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not set. Put it in .env before starting model work.");
+      const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
+      await handleMessage({
+        dir, agents, ui, tests, prepare: prepareBackend,
+        checks: async (project) => {
+          await preview.refresh().catch(() => {});
+          const checked = await runBasicChecks(project);
+          preview.observe();
+          return checked;
+        },
+        onEvent: (event) => activity.publish({ ...event, revision: captureSource(join(dir, "app")).revision }),
+        onVerified: async (spec, results, revision) => {
+          const artifact = freezeVerifiedArtifact(dir, store, worker.token(), revision, spec, results);
+          activity.publish({ type: "artifact.verified", revision: artifact.revision, message: artifact.id });
+        },
+      }, input);
+      return loadState(dir).stage === "done" ? "complete" : "waiting";
+    } catch (error) {
+      const detail = error instanceof BudgetExhausted ? `${error.message} Type 'continue' after that.` : (error as Error).message;
+      ui.say(`Error: ${detail}`);
+      throw error;
+    } finally {
+      if (!context.signal.aborted && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
+      console.log(`\n(${used()})\n> `);
+    }
+  }
+
+  const queue = new ProjectQueue(activity, execute, { worker, projectDir: dir, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); } });
+  shutdown = async () => { await queue.close(); await preview.close(); await review.close(); };
+  console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
+  console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /exit. Browser feedback is queued; approvals stay in this terminal.");
+  if (loadState(dir).specVersion > 0) preview.observe();
+  queue.wake();
+
+  await new Promise<void>((resolve) => {
+    rl.on("line", (line) => {
+      if (line.trim() === "/exit") rl.close();
+      else if (line.trim() === "/cancel") void queue.cancel().catch((error) => console.error(error.message));
+      else if (answer) { const receive = answer; answer = undefined; receive(line); }
+      else { try { queue.enqueue(line); } catch (error) { console.error((error as Error).message); } }
+    });
+    rl.on("close", () => {
+      inputClosed = true;
+      answer?.(null);
+      answer = undefined;
+      resolve();
+    });
+  });
+} finally {
+  await shutdown?.();
+  unbindState();
+  worker.close();
+  store.close();
 }
-
-const queue = new ProjectQueue(activity, execute);
-console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /exit. Browser feedback is queued; approvals stay in this terminal.");
-if (loadState(dir).specVersion > 0) preview.observe();
-queue.wake();
-
-await new Promise<void>((resolve) => {
-  rl.on("line", (line) => {
-    if (line.trim() === "/exit") rl.close();
-    else if (answer) { const receive = answer; answer = undefined; receive(line); }
-    else queue.enqueue(line);
-  });
-  rl.on("close", () => {
-    inputClosed = true;
-    answer?.(null);
-    answer = undefined;
-    resolve();
-  });
-});
-await queue.close();
-await preview.close();
-await review.close();

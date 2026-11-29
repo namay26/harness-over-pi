@@ -25,21 +25,30 @@ async function setup(
     return item;
   });
   const restore = vi.fn(async () => {});
+  const cancel = vi.fn(async () => {});
   const store: ReviewStore = {
     snapshot: () => state,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     queueFeedback,
-    restore,
+    restore, cancel,
   };
   const server = await startReviewServer({ store, projectDir, port: 0, references, onReferenceImported });
   closers.push(server.close);
   const post = (path: string, data: unknown, origin = server.url) => fetch(`${server.url}${path}`, {
     method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(data),
   });
-  return { ...server, dir, projectDir, state, listeners, queueFeedback, restore, post };
+  return { ...server, dir, projectDir, state, listeners, queueFeedback, restore, cancel, post };
 }
 
 describe("local review HTTP server", () => {
+  it("delegates cancellation and preserves cross-origin protection", async () => {
+    const server = await setup();
+    expect((await server.post("/cancel", {})).status).toBe(200);
+    expect(server.cancel).toHaveBeenCalledTimes(1);
+    expect((await server.post("/cancel", {}, "https://other.example")).status).toBe(403);
+    expect(server.cancel).toHaveBeenCalledTimes(1);
+  });
+
   it("serves a functional page and current state without exposing arbitrary files", async () => {
     const server = await setup();
     const response = await fetch(server.url);
