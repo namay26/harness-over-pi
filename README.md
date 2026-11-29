@@ -16,7 +16,7 @@ The project focuses on two problems:
 3. **Approval.** You approve the draft or type a correction. Nothing is built before approval.
 4. **Build.** A second agent writes the app inside a Docker sandbox.
 5. **Checks.** Plain code installs packages, applies the database schema, checks types, builds the app and loads the home page. Failures go back to the builder, up to 3 times.
-6. **Verification.** A third agent, which cannot change the app, writes a browser test for each deliverable. TypeScript runs the tests and records each one as pass, fail or untested. Tests run against their own copy of the app, and each test file starts with empty tables, so your preview data is untouched. Failures go back to the builder. If a test had to be rewritten before it passed, the report says so.
+6. **Verification.** A third agent, which cannot change the app, writes a browser test for each deliverable. TypeScript runs the tests and records each one as pass, fail or untested. Tests run against their own copy of the app, and each test file starts with empty tables, so your preview data is untouched. Failures go back to the builder. If triage changes a test, a separate read-only reviewer must accept the rewrite against the approved requirement before its result counts. Original tests and results remain archived.
 7. **Preview.** The app runs at http://localhost:3000.
 
 TypeScript controls the stages and records the results. The agents only draft, build and write tests.
@@ -35,11 +35,13 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
+| Task routing and recovery | Discussion, bounded CSS changes and full builds; inspectable capability budgets and failure ownership |
+| Test rewrite review | Original/rerun evidence retained; independent review required before rewritten tests count |
 | Local document/design references | Implemented; Chromium import flow, PDF extraction, source citations and model image-capability checks tested |
 
 Known limits:
 
-- A weak test can still pass. Check by hand anything the report marks as passed only after a rewrite.
+- A weak test can still pass. Independent review reduces silent assertion weakening, but remains model-based and can be wrong.
 - The builder could loosen TypeScript settings to get past the type check. The browser tests still apply.
 - The file guard has a narrow race: a process left running in the container could swap a link between the check and the read. Do not point the builder at requests you do not trust.
 
@@ -126,6 +128,26 @@ Use **Restore working source checkpoint** when an update fails. Restoration is d
 Builder and verifier may request `browser.interact` for persistent `browser_open`, `browser_click`, `browser_fill`, `browser_inspect`, and `browser_screenshot` tools. The builder also requests `preview.manage` for `preview_start`. Browser controls use accessible labels or role/name rather than arbitrary scripts. Each role has a separate browser container: builder targets `web-dev`; verifier targets `web-test` with the isolated test database. A fresh role session recreates its browser container, and source revision changes reload the page before further investigation. Browser requests are restricted to that role's app origin; external assets and cross-origin navigation are blocked.
 
 Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production checks still use `WEB_PORT` (default 3000). On exit the local review server closes; Docker preview services remain running until stopped with Compose. Full live Docker/Postgres validation of this milestone remains outstanding in the current environment.
+
+## Adaptive routing
+
+The versioned `mvp-routes-v1` policy records a structured task decision, then checks approved changes and actual edited files. Uncertain scope uses the full route. Approval still precedes application changes, and there is one application writer.
+
+| Route | Behavior |
+|---|---|
+| Discussion | A fresh planner session answers with read-only tools. No approval, application preparation, build, checks or preview refresh |
+| Small change | A visual request against a previously verified app gets a focused tool set. At most three changed CSS files under `src/` may skip unchanged dependency installation and development schema setup. Types, production build, preview readiness and full browser regression still run |
+| Feature/build | Full planning/approval, backend preparation, install/schema/type/build checks and browser verification |
+
+Authentication, authorization, schema, dependency and deployment risks force full checks. Account/backend changes in the approved spec and actual changes to application code, manifests or protected paths override a visual classification. Missing source baselines or installed dependency caches fall back to the full check path. The source baseline persists with run state for resume.
+
+Each task gives roles an initial capability set and a bounded expansion budget: discussion 2, small change 3, full build 5 additional capability IDs per role. Requests are also attempt-limited and remain subject to role/environment permissions. Discussion cannot regain file writes, shell execution, preview management, browser interactions or spec submission through a hidden tool reference. Browser interaction remains available for build/verification tasks. Selected/requested/denied capabilities and route reasons appear in activity and tool transcripts; `/status` shows the saved build route and recovery owner.
+
+Failures route to application repair, verifier correction, operator environment repair, user scope correction, or provider retry. Environment/provider/unsupported failures stop automatic builder repair; the existing model fallback and three application fix rounds remain bounded. Resume is explicit after the underlying issue is resolved. Unsupported connectors remain deferred.
+
+Before triage, tests and original results are archived under `.builder/verification/<attempt>/`. Actual byte changes trigger deterministic checks and a fresh read-only review against the approved checks. Rejected, unavailable or incomplete review leaves affected deliverables **untested**. Approved rewrites preserve original evidence and reviewer reasoning. Review records remain attached on later reruns, so continuing cannot silently turn an unreviewed rewrite into accepted evidence.
+
+This milestone uses deterministic routing. Learning route preferences from outcomes remains Milestone 7. Routing, capability enforcement, recovery ownership and rewrite acceptance are tested with fake models/transports plus actual SDK tool wrappers; live model quality and Docker execution remain separate validation.
 
 ## Durable runs and deployment
 

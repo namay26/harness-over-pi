@@ -187,6 +187,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     initialTools: o.tools,
     onActiveTools: (names) => activate(names),
     supportsImages: () => supportsImages(),
+    task: () => executionFor(o.projectDir)?.task,
     emit: (event) => {
       appendFileSync(join(home, "tools.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
       o.onEvent?.(event);

@@ -1,3 +1,6 @@
+import { mkdtempSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { runBasicChecks } from "../src/verify/basic.ts";
 
@@ -27,6 +30,18 @@ describe("runBasicChecks", () => {
       "up -d --force-recreate web",
     ]);
     expect(f.calls.join()).not.toMatch(/npm run/);
+  });
+  it("skips unchanged dependency and schema work only for a prepared visual check", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "visual-check-"));
+    mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
+    const f = fakeExec();
+    await expect(runBasicChecks(dir, f.exec, answers(200), { mode: "visual" })).resolves.toMatchObject({ ok: true });
+    expect(f.calls.join("\n")).not.toMatch(/npm install|drizzle-kit/);
+    expect(f.calls.join("\n")).toContain("tsc --noEmit");
+    expect(f.calls.join("\n")).toContain("next build");
+    const fresh = fakeExec();
+    await runBasicChecks("/missing-visual-cache", fresh.exec, answers(200), { mode: "visual" });
+    expect(fresh.calls.join("\n")).toContain("npm install");
   });
   it("stops at the first failure and keeps the last 4000 characters", async () => {
     const f = fakeExec("tsc", `START${"x".repeat(5000)}END`);

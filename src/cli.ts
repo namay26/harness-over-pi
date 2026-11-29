@@ -88,7 +88,7 @@ try {
   const onTool = (line: string) => console.log(`  · ${line}`);
   const onEvent = (event: ToolEvent) => {
     if (event.role === "builder" && ["tool.completed", "tool.failed"].includes(event.type)) preview.observe();
-    activity.publish({ type: event.type, role: event.role, revision: preview.revision(), message: event.tool ?? event.capability });
+    activity.publish({ type: event.type, role: event.role, revision: preview.revision(), message: [event.tool ?? event.capability, event.route ? `route=${event.route}` : "", event.reason ?? ""].filter(Boolean).join(" · ") });
   };
   const onScreenshot = ({ data, revision, role }: { data: string; revision: string; role: "builder" | "verifier" }) => {
     const base = join(dir, ".builder", "screenshots");
@@ -98,7 +98,7 @@ try {
     activity.setScreenshot({ url: `/screenshots/${name}`, revision, role });
   };
   const agents: Agents = {
-    spec: createSpecAgent({ projectDir: dir, budget }),
+    spec: createSpecAgent({ projectDir: dir, budget, onEvent }),
     build: createBuilderAgent({ projectDir: dir, budget, onTool, onEvent, preview, onScreenshot }),
     ...createVerifierAgent({ projectDir: dir, budget, onTool, onEvent, onScreenshot,
       revision: () => captureSource(join(dir, "app")).revision }),
@@ -156,6 +156,8 @@ try {
         const state = loadState(dir);
         const spec = loadSpec(dir);
         console.log(`stage: ${state.stage}, ${used()}`);
+      if (state.task) console.log(`route: ${state.task.route}, checks: ${state.task.checks}, policy: ${state.task.policy}\n${state.task.reasons.join("\n")}`);
+      if (state.failure) console.log(`recovery: ${state.failure.kind} -> ${state.failure.recovery}: ${state.failure.reason}`);
         if (spec) console.log(renderResults(spec, state.results));
         return;
       }
@@ -168,9 +170,9 @@ try {
       const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
       await handleMessage({
         dir, agents, ui, tests, prepare: prepareBackend,
-        checks: async (project) => {
+        checks: async (project, mode) => {
           await preview.refresh().catch(() => {});
-          const checked = await runBasicChecks(project);
+          const checked = await runBasicChecks(project, undefined, undefined, { mode });
           preview.observe();
           return checked;
         },
@@ -180,13 +182,13 @@ try {
           activity.publish({ type: "artifact.verified", revision: artifact.revision, message: artifact.id });
         },
       }, input);
-      return loadState(dir).stage === "done" ? "complete" : "waiting";
+      return context.task?.route === "discussion" || loadState(dir).stage === "done" ? "complete" : "waiting";
     } catch (error) {
       const detail = error instanceof BudgetExhausted ? `${error.message} Type 'continue' after that.` : (error as Error).message;
       ui.say(`Error: ${detail}`);
       throw error;
     } finally {
-      if (!context.signal.aborted && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
+      if (!context.signal.aborted && context.task?.route !== "discussion" && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
       console.log(`\n(${used()})\n> `);
     }
   }

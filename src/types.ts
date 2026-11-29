@@ -1,3 +1,6 @@
+import type { TaskDecision } from "./orchestration/policy.ts";
+import type { FailureDecision } from "./orchestration/failures.ts";
+
 export type { Role } from "./config.ts";
 import type { Role } from "./config.ts";
 
@@ -62,6 +65,9 @@ export type Stage = "spec" | "approval" | "build" | "checks" | "verify" | "done"
 
 export interface State {
   runId?: string;
+  task?: TaskDecision;
+  failure?: FailureDecision;
+  verifiedSource?: Record<string, string>;
   stage: Stage;
   round: number;
   specVersion: number;

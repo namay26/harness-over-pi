@@ -1,5 +1,5 @@
 // TypeScript owns the stages. Agents only draft and build.
-import type { Agents, UI } from "./agents/types.ts";
+import type { Agents, UI, SpecTurn } from "./agents/types.ts";
 import { diffSpec, isUnchanged, renderChanges, type SpecDiff } from "./spec/diff.ts";
 import { pickQuestions } from "./spec/questions.ts";
 import { loadDraft, loadSpec, loadState, saveDraft, saveSpec, saveState } from "./state.ts";
@@ -12,13 +12,15 @@ import { ReferenceStore } from "./references/store.ts";
 import { validateReferenceSources } from "./references/sources.ts";
 import { assertExecution, executionFor, runStep } from "./runs/context.ts";
 import { join } from "node:path";
+import { classifyTask, assessChanges, sourceBaseline, type TaskDecision } from "./orchestration/policy.ts";
+import { classifyFailure } from "./orchestration/failures.ts";
 import { captureSource } from "./preview/source.ts";
 
 export interface Deps {
   dir: string;
   agents: Agents;
   ui: UI;
-  checks: (dir: string) => Promise<CheckResult>;
+  checks: (dir: string, mode?: "full" | "visual") => Promise<CheckResult>;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   prepare?: (dir: string, spec: Spec) => Promise<void>;
   onVerified?: (spec: Spec, results: Result[], revision: string) => Promise<void>;
@@ -61,6 +63,24 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
   const resume = RESUME.includes(text.toLowerCase());
 
   const before = state.stage;
+  if (!resume) {
+    const previous = loadSpec(deps.dir);
+    const baseline = sourceBaseline(deps.dir);
+    const verified = state.stage === "done" && !!previous && !!baseline && !!state.verifiedSource
+      && JSON.stringify(baseline) === JSON.stringify(state.verifiedSource)
+      && previous.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
+    const task = classifyTask(text, previous, undefined, verified);
+    if (task.route === "discussion") {
+      route(deps, state, task, false);
+      const turn = await runStep(deps.dir, `discussion:${execution?.id ?? state.messages.length}`, () => deps.agents.spec({ messages: [...state.messages, text], previous, mode: "discussion" }));
+      if (!turn.reply || turn.spec) throw new Error("Discussion requires a read-only reply; no application work was started.");
+      deps.ui.say(turn.reply);
+      return;
+    }
+    task.sourceBaseline = baseline;
+    route(deps, state, task);
+  } else if (state.task) route(deps, state, state.task, false);
+  else route(deps, state, classifyTask("continue", loadSpec(deps.dir)), true);
   if (resume) {
     saveState(deps.dir, state);
     const waiting = state.stage === "approval" ? loadDraft(deps.dir) : null;
@@ -98,9 +118,17 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
 /** Returns nothing when the spec agent only replied, which changes no stage. */
 async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | undefined> {
   const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
-  const turn = await runStep(deps.dir, `spec:${state.specVersion}:${state.messages.length}`, () => deps.agents.spec({ messages: state.messages, previous }));
+  let turn: SpecTurn;
+  try {
+    turn = await runStep(deps.dir, `spec:${state.specVersion}:${state.messages.length}`, () => deps.agents.spec({ messages: state.messages, previous }));
+  } catch (error) {
+    if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, (error as Error).message, "build");
+    throw error;
+  }
   if (turn.spec) return withBackend(turn.spec);
   if (!previous || !turn.reply) throw new Error("The spec agent returned no spec.");
+  if (state.task) route(deps, state, { ...state.task, route: "discussion", checks: "none", capabilityBudget: 2,
+    reasons: [...state.task.reasons, "Planner answered without changing requirements."] }, false);
   deps.ui.say(turn.reply);
   state.messages.pop(); // a question is not part of what the app should do
   state.stage = before === "spec" ? "done" : before;
@@ -115,6 +143,9 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     if (sourceProblems.length) throw new Error(`Invalid reference sources: ${sourceProblems.join("; ")}`);
     const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
     const diff = previous ? diffSpec(previous, spec) : null;
+    const task = classifyTask(state.task?.request ?? state.messages.at(-1) ?? "", previous, spec, state.task?.baselineVerified ?? false);
+    task.sourceBaseline = state.task?.sourceBaseline;
+    route(deps, state, task);
     saveDraft(deps.dir, spec);
     state.stage = "approval";
     saveState(deps.dir, state);
@@ -128,6 +159,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     }
     if (["yes", "y", ""].includes(answer.toLowerCase())) {
       if (spec.backend!.unsupported.length) {
+        recordFailure(deps, state, `Unsupported requirements: ${spec.backend!.unsupported.join("; ")}`, "build");
         deps.ui.say("Cannot build these requirements with the available recipes. Correct the request or explicitly choose a supported alternative; nothing has been built.");
         return;
       }
@@ -158,7 +190,7 @@ function accept(deps: Deps, state: State, spec: Spec, diff: SpecDiff | null): vo
   saveSpec(deps.dir, spec);
   if (diff) deps.tests.remove(deps.dir, [...diff.changed, ...diff.removed].map((d) => d.id));
   state.specVersion++;
-  Object.assign(state, { round: 0, lastFailure: null, results: [], changes: diff ? renderChanges(diff) : null });
+  Object.assign(state, { round: 0, lastFailure: null, failure: undefined, results: [], changes: diff ? renderChanges(diff) : null });
   enter(deps, state, "build");
 }
 
@@ -173,12 +205,28 @@ async function build(deps: Deps, state: State): Promise<void> {
 
   for (;;) {
     if (state.stage === "build") {
-      await runStep(deps.dir, `prepare:${state.specVersion}:${state.round}`, async () => deps.prepare?.(deps.dir, withBackend(spec)));
-      await runStep(deps.dir, `build:${state.specVersion}:${state.round}`, () => deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null }));
+      try {
+        if (state.task?.route !== "small-change") await runStep(deps.dir, `prepare:${state.specVersion}:${state.round}`, async () => deps.prepare?.(deps.dir, withBackend(spec)));
+        await runStep(deps.dir, `build:${state.specVersion}:${state.round}`, () => deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null }));
+      } catch (error) {
+        if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, (error as Error).message, "build");
+        throw error;
+      }
+      if (state.task) route(deps, state, assessChanges(state.task, sourceBaseline(deps.dir)));
       enter(deps, state, "checks");
     }
-    const failure = await judge(deps, state, spec);
+    let failure: string | null;
+    try { failure = await judge(deps, state, spec); }
+    catch (error) {
+      if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, (error as Error).message, state.stage === "verify" ? "verify" : "checks");
+      throw error;
+    }
     if (failure === null) return;
+    const decision = recordFailure(deps, state, failure, state.stage === "verify" ? "verify" : "checks");
+    if (decision.recovery !== "builder") {
+      deps.ui.say(`${decision.kind}: ${decision.reason}\n${failure}\nType 'continue' after resolving this.`);
+      return;
+    }
     state.lastFailure = failure;
     if (state.round >= MAX_FIX_ROUNDS) {
       saveState(deps.dir, state);
@@ -192,6 +240,27 @@ async function build(deps: Deps, state: State): Promise<void> {
   }
 }
 
+// Publish versioned route decisions and bind capability policy to the active execution.
+function route(deps: Deps, state: State, task: TaskDecision, persist = true): void {
+  const execution = executionFor(deps.dir);
+  if (execution) {
+    if (execution.task) Object.assign(execution.task, task);
+    else execution.task = task;
+  }
+  if (persist) { state.task = task; saveState(deps.dir, state); }
+  const { sourceBaseline: baseline, ...decision } = task;
+  deps.onEvent?.({ type: "task.routed", message: JSON.stringify({ ...decision, baselineFiles: baseline ? Object.keys(baseline).length : 0 }) });
+}
+
+// Persist recovery ownership before deciding whether to repair or stop.
+function recordFailure(deps: Deps, state: State, detail: string, stage: "build" | "checks" | "verify") {
+  const decision = classifyFailure(detail, stage);
+  state.failure = decision;
+  saveState(deps.dir, state);
+  deps.onEvent?.({ type: "recovery.routed", message: JSON.stringify(decision) });
+  return decision;
+}
+
 function enter(deps: Deps, state: State, stage: Stage): void {
   state.stage = stage;
   saveState(deps.dir, state);
@@ -201,8 +270,10 @@ function enter(deps: Deps, state: State, stage: Stage): void {
 /** Returns what the builder must fix, or null when there is nothing more for it to do. */
 async function judge(deps: Deps, state: State, spec: Spec): Promise<string | null> {
   state.results = [];
-  deps.ui.say("Running checks: install, database, types, build, preview.");
-  const checked = await runStep(deps.dir, `checks:${state.specVersion}:${state.round}`, () => deps.checks(deps.dir));
+  if (state.task?.route === "small-change") route(deps, state, assessChanges(state.task, sourceBaseline(deps.dir)));
+  deps.ui.say(state.task?.checks === "visual" ? "Running visual-change checks: types, build, preview, then full browser regression."
+    : "Running checks: install, database, types, build, preview.");
+  const checked = await runStep(deps.dir, `checks:${state.specVersion}:${state.round}`, () => deps.checks(deps.dir, state.task?.checks === "visual" ? "visual" : "full"));
   if (!checked.ok) {
     enter(deps, state, "checks");
     deps.ui.say(`${checked.step} failed.`);
@@ -219,9 +290,10 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
     return `Browser tests failed:\n${failed.map((r) => `${r.id}: ${r.evidence}`).join("\n\n")}`;
   }
 
-  const passed = state.results.every((r) => r.status === "pass");
+  const passed = spec.deliverables.length > 0 && spec.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
+  if (!passed) recordFailure(deps, state, state.results.filter((result) => result.status !== "pass").map((result) => result.evidence).join("\n"), "verify");
   if (passed && deps.onVerified) await deps.onVerified(spec, state.results, candidateRevision);
-  if (passed) Object.assign(state, { lastFailure: null, changes: null });
+  if (passed) Object.assign(state, { lastFailure: null, failure: undefined, changes: null, verifiedSource: sourceBaseline(deps.dir) });
   enter(deps, state, passed ? "done" : "verify");
   const headline = passed
     ? "Done. Every deliverable passed in a browser."

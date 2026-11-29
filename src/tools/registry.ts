@@ -24,13 +24,15 @@ export interface ToolScope {
 }
 
 export interface ToolEvent {
-  type: "tool.started" | "tool.completed" | "tool.failed" | "capability.granted";
+  type: "tool.started" | "tool.completed" | "tool.failed" | "capability.granted" | "capability.denied" | "capability.selected" | "capability.requested";
   tool?: string;
   capability: string;
   project: string;
   run: string;
   role: Role;
   durationMs?: number;
+  route?: "discussion" | "small-change" | "feature";
+  reason?: string;
 }
 
 interface Registration {
@@ -68,6 +70,7 @@ export class ToolRegistry {
     readonly scope: Readonly<ToolScope>,
     private emit: (event: ToolEvent) => void = () => {},
     private now = Date.now,
+    private policy: (capability: Capability) => boolean = () => true,
   ) {
     this.scope = Object.freeze({ ...scope });
   }
@@ -101,10 +104,14 @@ export class ToolRegistry {
     for (const id of ids) {
       const entries = [...this.registrations.values()].filter((r) => r.capability.id === id);
       if (!entries.length || entries.some((r) => !this.allowed(r.capability))) {
+        this.event("capability.denied", id, undefined, undefined, "Role, environment, or task policy does not permit this capability.");
         throw new Error(`Capability is not permitted: ${id}`);
       }
       const missing = entries.map((r) => r.available?.()).find(Boolean);
-      if (missing) throw new Error(missing);
+      if (missing) {
+        this.event("capability.denied", id, undefined, undefined, missing);
+        throw new Error(missing);
+      }
     }
     for (const id of ids) {
       this.grants.set(id, { scope: { ...this.scope }, expiresAt: this.now() + ttlMs });
@@ -129,7 +136,7 @@ export class ToolRegistry {
   }
 
   private allowed(capability: Capability): boolean {
-    return capability.roles.includes(this.scope.role) && capability.environments.includes(this.scope.environment);
+    return capability.roles.includes(this.scope.role) && capability.environments.includes(this.scope.environment) && this.policy(capability);
   }
 
   private permitted(capability: Capability): boolean {
@@ -138,8 +145,8 @@ export class ToolRegistry {
       && Object.entries(this.scope).every(([key, value]) => grant.scope[key as keyof ToolScope] === value);
   }
 
-  private event(type: ToolEvent["type"], capability: string, tool?: string, durationMs?: number): void {
-    this.emit({ type, capability, tool, durationMs, project: this.scope.project, run: this.scope.run, role: this.scope.role });
+  private event(type: ToolEvent["type"], capability: string, tool?: string, durationMs?: number, reason?: string): void {
+    this.emit({ type, capability, tool, durationMs, reason, project: this.scope.project, run: this.scope.run, role: this.scope.role });
   }
 
   private wrap({ capability, tool, available, authorize }: Registration): ToolDefinition<any, any> {

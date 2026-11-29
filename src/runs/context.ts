@@ -1,7 +1,9 @@
+import type { TaskDecision } from "../orchestration/policy.ts";
 import { resolve } from "node:path";
 
 export interface ExecutionContext {
   id: string;
+  task?: Pick<TaskDecision, "route" | "risks" | "capabilityBudget">;
   signal: AbortSignal;
   authorize(): void;
   step?(key: string, status: "running" | "complete" | "failed", data?: unknown): void;

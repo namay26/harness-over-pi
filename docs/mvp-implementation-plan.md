@@ -1,6 +1,6 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestones 1–4 were reviewed; Milestone 5 is implemented and awaiting review. Milestones 6 and later have not started.
+Status: approved by the user on 2026-11-29. Milestones 1–5 were reviewed; Milestone 6 is implemented and awaiting review. Milestone 7 has not started.
 
 ## Objective
 
@@ -299,6 +299,16 @@ Preserve original and rewritten test evidence. Review tests changed during triag
 ### Scope limit
 
 One application writer. No integration route until connectors are implemented. Add read-only investigation workers only if evaluations justify them.
+
+### Implementation status
+
+- Added a structured versioned classifier in `src/orchestration/`, with read-only discussion, bounded visual changes and the conservative full-build route. Approval, one writer and full browser regression remain mandatory for builds.
+- Small visual changes skip unchanged dependency/schema work only after comparing persisted source fingerprints and confirming a CSS-only edit boundary. Risky requirements or broader actual edits force full checks; missing caches fall back to full preparation.
+- Added per-task/role capability loadouts, bounded additional requests, execution-time discussion restrictions and inspectable selection/denial events.
+- Added deterministic failure ownership. Application defects use the existing bounded repair loop; environment, unsupported scope, bad evidence and model/provider failures follow separate recovery paths.
+- Added original/rewritten test archives, rerun evidence and independent read-only review. Unaccepted rewrites remain untested across resume; original evidence is retained.
+- Validation: 437 tests and TypeScript checks pass, covering discussion isolation, CSS routing, semantic/source-risk escalation, verified-source drift, bounded capabilities across role sessions, recovery ownership, and durable independent rewrite acceptance.
+- Live model routing/reviewer quality and Docker execution have not been validated in this environment. Connectors, OAuth provisioning and learned routing remain deferred to their approved scope.
 
 ## Milestone 7: Learning from outcomes
 

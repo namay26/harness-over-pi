@@ -17,7 +17,8 @@ const APP_STEPS = [
   ["npx", "--no-install", "next", "build"],
 ];
 
-export async function runBasicChecks(dir: string, exec = compose, probe = waitForWeb): Promise<CheckResult> {
+export async function runBasicChecks(dir: string, exec = compose, probe = waitForWeb, options: { mode?: "full" | "visual" } = {}): Promise<CheckResult> {
+  const visual = options.mode === "visual" && existsSync(join(dir, "app", "node_modules"));
   const run = (args: string[]) => exec(dir, args, { timeoutMs: 900_000 });
   /** Docker itself failing is not something the builder can fix. */
   const must = async (args: string[]) => {
@@ -28,6 +29,7 @@ export async function runBasicChecks(dir: string, exec = compose, probe = waitFo
   await must(["up", "-d", "--wait", "db"]);
   let revision: string | undefined;
   for (const command of APP_STEPS) {
+    if (visual && (command === PUSH_SCHEMA || command[0] === "npm")) continue;
     if (command.includes("build") && existsSync(join(dir, "app"))) revision = captureSource(join(dir, "app")).revision;
     const { code, output } = await run(["run", "--rm", "shell", ...command]);
     const failed = code !== 0 || (command === PUSH_SCHEMA && !schemaApplied(output));

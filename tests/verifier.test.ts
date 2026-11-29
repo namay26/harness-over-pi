@@ -31,6 +31,28 @@ function verifierWith(onRun: (dir: string, call: number) => void) {
 const write = (dir: string, body: string) => writeFileSync(join(dir, "e2e", "tests", "d1.spec.ts"), body);
 
 describe("verifier agent", () => {
+  it("reviews rewrites in a fresh read-only session independent of test writing", async () => {
+    const dir = projectDir();
+    let options!: RoleSessionOptions;
+    let prompt = "";
+    const agent = createVerifierAgent({ projectDir: dir, budget: new Budget(join(dir, "usage.json"), 50),
+      createSession: async (o) => {
+        options = o;
+        return { sessionFile: undefined, dispose() {}, lastText: () => "",
+          async run(text) {
+            prompt = text;
+            const submit = o.customTools.find((tool) => tool.name === "submit_test_review")!;
+            await submit.execute("review", { approved: true, reason: "Locator correction preserves persistence checks." }, undefined, undefined, {} as never);
+          } };
+      } });
+    const result = await agent.reviewTests!({ spec: spec(), changes: [{ name: "d1.spec.ts", before: "before", after: "after" }], results: [] });
+    expect(result.approved).toBe(true);
+    expect(options).toMatchObject({ role: "spec", resume: false, writable: [], tools: ["submit_test_review"] });
+    expect(options.systemPrompt).toContain("You did not write or triage these tests");
+    expect(prompt).toContain("check, reload, still checked");
+    expect(prompt).toContain('"before":"before"');
+    expect(options.customTools.map((tool) => tool.name)).not.toContain("write");
+  });
   it.each(["//169.254.169.254/latest", "/\\example.com", "/\n/example.com", "https://example.com"])(
     "rejects snapshot navigation outside the preview: %s", async (path) => {
       const v = verifierWith((dir) => write(dir, 'test("[D1] a")'));

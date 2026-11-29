@@ -4,7 +4,8 @@ import type { Capability } from "./registry.ts";
 const ALL: Role[] = ["spec", "builder", "verifier"];
 
 export const CAPABILITIES: Record<string, Capability> = {
-  "spec.submit": capability("spec.submit", "Submit requirements or answer the user", ["spec"], ["write"]),
+  "spec.submit": capability("spec.submit", "Submit requirements or an independent test review", ["spec"], ["write"]),
+  "spec.answer": capability("spec.answer", "Answer the user without changing requirements or application files", ["spec"], ["read"]),
   "files.read": capability("files.read", "Read permitted project files", ALL, ["read"]),
   "app.edit": capability("app.edit", "Edit application files", ["builder"], ["write"]),
   "tests.edit": capability("tests.edit", "Edit verification tests only", ["verifier"], ["write"]),
@@ -34,7 +35,7 @@ function capability(id: string, description: string, roles: Role[], effects: Cap
 // Resolve known tools to capabilities; unknown tools fail closed.
 export function capabilityForTool(name: string, role: Role): Capability {
   const ids: Record<string, string> = {
-    submit_spec: "spec.submit", reply_only: "spec.submit", read: "files.read",
+    submit_spec: "spec.submit", submit_test_review: "spec.submit", reply_only: "spec.answer", read: "files.read",
     write: role === "verifier" ? "tests.edit" : "app.edit",
     edit: role === "verifier" ? "tests.edit" : "app.edit",
     bash: "sandbox.shell", app_logs: "app.diagnostics", page_snapshot: "app.diagnostics",
