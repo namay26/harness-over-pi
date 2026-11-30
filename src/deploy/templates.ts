@@ -20,7 +20,7 @@ export function sharedCompose(config: DeployConfig): string {
     environment:
       POSTGRES_USER: \${POSTGRES_USER:-app}
       POSTGRES_DB: \${POSTGRES_DB:-app}
-      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the remote environment file}
+      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
