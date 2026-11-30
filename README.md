@@ -198,7 +198,13 @@ A visual preference needs at least five small-route observations and at least 80
 
 Changed preferences become content-addressed policy versions bound to their evidence, evaluator source and fixture hashes. Before automatic activation, they must pass the held-out routing replay. Current weak or stale evidence falls back to full checks. Learning cannot create new routes, relax approval, grant permissions, change verification success, or bypass the CSS/source-risk guards. `/learning rollback` restores the prior version (or baseline) and pauses automatic re-promotion until `/learning auto` is used.
 
-Run `npm run eval:learning` for the 20-case comparison: eight training and twelve held-out cases cover CRUD, authentication, isolation, visual changes, references, interrupted work, deployment and discussion. Reports label this **routing replay**; it does not run generated apps, measure provider quality, or establish cost/latency gains. Reusable recipe guidance is emitted only as disabled candidates backed by distinct verified project runs. Routing replay cannot enable recipes; held-out runtime validation is still required, and guidance is never injected into agent prompts automatically.
+Run `npm run eval:learning` for the 20-case comparison: eight training and twelve held-out cases cover CRUD, authentication, isolation, visual changes, references, interrupted work, deployment and discussion. Reports label this **routing replay**; it does not run generated apps, measure provider quality, or establish cost/latency gains. Reusable recipe guidance is emitted only as disabled candidates backed by distinct verified project runs. Routing replay cannot enable recipes; held-out runtime validation is still required. These report-generated recipe candidates stay disabled; separately evaluated project guidance follows the gate below.
+
+## Evaluated guidance
+
+Project-local guidance candidates can be imported, evaluated with an operator-installed host suite, retrieved into Pi prompts and tracked by ID/version/hash/role in attempt outcomes. Only enabled versions with current passing held-out application evaluations are injected; retrieval matches role, approved backend, route and risk tags, with a three-entry/3,200-character instruction budget. There are no pre-enabled candidates. This does not change permissions or verification rules.
+
+Use `/guidance list`, `add <JSON path>`, `evaluate <id> <version> <host-suite>`, `usage` and `disable <id>` in the harness terminal. `npm run guidance -- <project> list` and `usage` can inspect a web-only workspace; standalone mutations require its worker to be stopped. The trusted suite interface is provided, but a general live application evaluation runner and automatic guidance extraction are deferred. See [guidance setup and evaluation](docs/guidance.md).
 
 ## Durable runs and deployment
 

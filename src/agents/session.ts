@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { guidanceExtension } from "../learning/guidance/session.ts";
 import { Budget, BudgetExhausted } from "../budget.ts";
 import { config, type Role } from "../config.ts";
 import { fileRefusal } from "../tools/files.ts";
@@ -200,7 +201,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     cwd: home, agentDir: PI_HOME, settingsManager,
     noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
     systemPrompt: `${o.systemPrompt}\n\n${runtime.instructions}`,
-    extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guardExtension({
+    extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guidanceExtension(o.projectDir, o.role), guardExtension({
       root: o.root, readable: o.readable, writable: o.writable, containerRoot: o.containerRoot, budget: o.budget, limits,
       onExhausted: (e) => { exhausted = e; }, onCapped: () => { capped = true; },
       signal: execution?.signal, onRequest: () => execution?.observe?.({ type: "request" }),

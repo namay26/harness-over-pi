@@ -28,6 +28,7 @@ import { RunStore } from "./runs/store.ts";
 import { ProjectWorker } from "./runs/worker.ts";
 import { executionFor } from "./runs/context.ts";
 import { stopExecutionContainers } from "./sandbox/docker.ts";
+import { guidanceCommand } from "./learning/guidance/commands.ts";
 import { LearningPolicy } from "./learning/policy.ts";
 import { finishOutcome, recoverOutcomes } from "./learning/recorder.ts";
 import { listOutcomes, setOutcomeUserSignal } from "./learning/outcomes.ts";
@@ -127,6 +128,10 @@ try {
   // Serialize CLI messages and browser feedback through the approval pipeline.
   async function execute(message: string, context: QueuedExecution): Promise<"waiting" | "complete" | void> {
     try {
+      if (/^\/guidance(?:\s|$)/.test(message.trim())) {
+        ui.say(JSON.stringify(await guidanceCommand(store, () => worker.token(), message.trim().split(/\s+/).slice(1), context.signal), null, 2));
+        return;
+      }
       if (message.trim() === "/supabase status") {
         ui.say(`Current Supabase SQL hash: ${supabaseSchemaHash(dir)}`);
         const configured = readSupabaseConfig(dir);
@@ -233,7 +238,7 @@ try {
   activity.onAction = (action) => queue.enqueue(action === "continue" ? "continue" : `/${action}`);
   shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); unbindConnections(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
+  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 

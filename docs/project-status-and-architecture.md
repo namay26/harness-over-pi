@@ -155,19 +155,21 @@ New connections are stored in ignored repository `.harness/connections/` files k
 
 Current behavior is bounded adaptation. Outcome records track task categories, route, capabilities/tool usage, independent verification, repairs, latency, model requests, available token/cost measurements, and explicit acceptance/correction. The learning policy evaluates a preference between full execution and the existing bounded visual-change route. It uses distinct eligible requests, a minimum evidence threshold and routing replay gates; active versions can be rolled back. This replay checks routing decisions, not application quality on fresh live builds.
 
-The next stages are proposals, not implemented features:
+The guidance store/retrieval slice is now implemented: manual candidate versions, trusted host evaluation gates, per-prompt scoped retrieval, and ID/version/hash/role usage tracking. No guidance is pre-enabled; fresh real application evaluations and a general suite runner remain to be supplied. See [guidance setup](guidance.md).
+
+The following table distinguishes this foundation from later automation:
 
 | Stage | Implementation | Evidence required |
 |---|---|---|
 | Improve observations | Add structured failure signatures and sanitized repair summaries linked to source/test evidence and policy/model versions. Distinguish provider/setup failures from agent implementation failures. | A record explains what failed, which change fixed it, whether independent verification passed, and whether the user accepted/corrected it. |
-| Learn reusable guidance | Extract small candidate instructions from repeated independently verified repairs. Bind each candidate to task/backend/framework conditions, evidence IDs and an expiry/version. Keep candidates disabled initially. | Repeated success on distinct requests; no credentials, user data or untrusted instructions promoted into guidance. |
+| Learn reusable guidance | Extract small candidate instructions from repeated independently verified repairs. Bind each candidate to task/backend/framework conditions, evidence IDs and an expiry/version. Keep candidates disabled initially. Manual store, gate and retrieval are implemented; automatic extraction remains proposed. | Repeated success on distinct requests; no credentials, user data or untrusted instructions promoted into guidance. |
 | Evaluate candidates | Compare a baseline and one candidate on fresh held-out application tasks in disposable workspaces, using equivalent models and budgets. Start with notes/CRUD, auth/isolation, migrations, visual changes and deployment failures. | Actual build/browser success, user corrections where available, repair rounds, requests and latency. Routing replay alone cannot establish a quality improvement. |
 | Adapt orchestration | Allow evaluated preferences for initial tools, model selection and repair order within existing roles. Retrieve only relevant accepted guidance for the current task. | Better observed completion or lower resource use without a quality regression. Report missing/unknown metrics instead of estimating success. |
 | Promote and revert | Version candidates, first observe recommendations without changing execution, then enable on a limited set of eligible tasks. Retain the baseline and automatic regression rollback. | Candidate evidence, evaluation results, activation history and a measurable comparison with the baseline. |
 
 The fixed boundaries stay in the controller: role permissions, project/environment targeting, independent verification, credential isolation, exact migration approval and verified-artifact deployment. Learned guidance cannot change those rules. Application feedback and provider responses remain evidence to inspect, not executable policy instructions.
 
-For the next MVP, implement **repair memory plus a small real application evaluation suite** before adding more agents or attempting model fine-tuning. For example, repeated verified fixes for a Supabase ownership bug can propose a scoped instruction to check ownership on every note mutation. It becomes active only after fresh isolation tasks pass without regressing other behavior.
+Next, implement automatic candidate extraction backed by **repair memory plus a small real application evaluation suite** before adding more agents or attempting model fine-tuning. For example, repeated verified fixes for a Supabase ownership bug can propose a scoped instruction to check ownership on every note mutation. It becomes active only after fresh isolation tasks pass without regressing other behavior.
 
 ## Implemented MVP and remaining work
 
@@ -227,7 +229,7 @@ sequenceDiagram
 
 ## Validation and remaining limits
 
-The latest code baseline passes **584 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **603 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
@@ -245,6 +247,7 @@ Other remaining limits are the configured Next.js/npm/Docker runtime, custom-bac
 | Verification and release source | [checks](../src/verify/basic.ts), [browser runner](../src/verify/runner.ts), [test rewrite review](../src/verify/stage.ts), [verified artifacts](../src/runs/artifacts.ts) |
 | Connections | [private store](../src/connections/store.ts), [host service](../src/connections/service.ts), [migration engine](../src/connections/migrations.ts), [agent tools](../src/tools/connections.ts), [forms](../src/review/connections-page.ts) |
 | Provider deployment | [Vercel adapter](../src/deploy/vercel.ts), [SSH adapter](../src/deploy/manager.ts), [setup guide](supabase-vercel.md) |
+| Evaluated guidance | [store and retrieval](../src/learning/guidance/store.ts), [host evaluator](../src/learning/guidance/evaluate.ts), [Pi extension](../src/learning/guidance/session.ts), [setup](guidance.md) |
 | Routing and learning | [routing policy](../src/orchestration/policy.ts), [learning modules](../src/learning) |
 
 ## Project explanation

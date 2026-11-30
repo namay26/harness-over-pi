@@ -1,6 +1,7 @@
+import { normalizeGuidanceUses, type GuidanceUse } from "./guidance/store.ts";
 import type { Role } from "../config.ts";
 
-export type MetricEvent = { type: "request" } | { type: "exposed"; role: Role; tools: string[] }
+export type MetricEvent = { type: "guidance"; entries: GuidanceUse[] } | { type: "request" } | { type: "exposed"; role: Role; tools: string[] }
   | { type: "used"; role: Role; tool: string }
   | { type: "response"; input?: number; output?: number; costUsd?: number; fromProvider?: boolean };
 
@@ -16,6 +17,7 @@ export interface RunMetrics {
   totalCostUsd: number;
   exposedTools: string[];
   usedTools: string[];
+  guidanceUsed?: GuidanceUse[];
 }
 
 // Start one measurement record per durable execution attempt.
@@ -26,6 +28,7 @@ export function newMetrics(now = Date.now()): RunMetrics {
 
 // Aggregate metadata without storing prompts, tool arguments, or secrets.
 export function addMetric(metrics: RunMetrics, event: MetricEvent): void {
+  if (event.type === "guidance") { metrics.guidanceUsed = normalizeGuidanceUses([...(metrics.guidanceUsed ?? []), ...event.entries]); return; }
   if (event.type === "request") { metrics.modelRequests++; return; }
   if (event.type === "exposed") { metrics.exposedTools = [...new Set([...metrics.exposedTools, ...event.tools.map((name) => `${event.role}:${name}`)])]; return; }
   if (event.type === "used") { metrics.usedTools = [...new Set([...metrics.usedTools, `${event.role}:${event.tool}`])]; return; }
@@ -52,6 +55,6 @@ export function metricTotals(metrics: RunMetrics) {
     costUsd: costKnown ? metrics.totalCostUsd : null,
     costSource: !costKnown ? "unknown" as const : metrics.providerCosts === metrics.responses ? "provider" as const
       : metrics.providerCosts === 0 ? "catalog-estimate" as const : "mixed" as const,
-    exposedTools: metrics.exposedTools, usedTools: metrics.usedTools,
+    exposedTools: metrics.exposedTools, usedTools: metrics.usedTools, guidanceUsed: metrics.guidanceUsed ?? [],
   };
 }

@@ -1,3 +1,4 @@
+import { normalizeGuidanceUses, type GuidanceUse } from "./guidance/store.ts";
 import type { TaskRoute } from "../orchestration/policy.ts";
 import type { FailureKind } from "../orchestration/failures.ts";
 import type { Lease, RunStatus, RunStore } from "../runs/store.ts";
@@ -29,6 +30,7 @@ export interface Outcome {
   failureKind?: FailureKind;
   exposedTools: string[];
   usedTools: string[];
+  guidanceUsed?: GuidanceUse[];
   at: number;
 }
 
@@ -80,6 +82,7 @@ function normalize(outcome: Outcome): Outcome {
     results: outcome.results.map((result) => ({ id: result.id, status: result.status, evidence: result.evidence.slice(0, 2000) })),
     ...(outcome.tokens ? { tokens: { ...outcome.tokens } } : {}),
     exposedTools: toolNames(outcome.exposedTools), usedTools: toolNames(outcome.usedTools),
+    ...(outcome.guidanceUsed !== undefined ? { guidanceUsed: normalizeGuidanceUses(outcome.guidanceUsed) } : {}),
   };
 }
 
