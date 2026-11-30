@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectionStore, ENVIRONMENTS } from "../src/connections/store.ts";
 import { ProjectConnections } from "../src/connections/service.ts";
-import { readSupabaseConfig, resetSupabaseTest, writeSupabaseRuntime } from "../src/backend/supabase.ts";
+import { readSupabaseConfig, resetSupabaseTest, testResetSql, writeSupabaseRuntime } from "../src/backend/supabase.ts";
 import { createProject } from "../src/sandbox/project.ts";
 import { RunStore } from "../src/runs/store.ts";
 import { freezeVerifiedArtifact } from "../src/runs/artifacts.ts";
@@ -175,6 +176,33 @@ describe("local project connections", () => {
     await expect(p.service.prepareEnvironment("test")).rejects.toThrow("Approval was declined");
     expect(p.request).not.toHaveBeenCalled();
     expect(p.service.list().supabase.environments.find(e => e.environment === "test")!.schemaApplied).toBe(false);
+  });
+
+  it.each([true, false])("reviews an outdated test helper even with current application schema (approved=%s)", async approved => {
+    const p = setup(); p.saveSupabase();
+    p.runs.setValue("spec", spec([], { backendRequirements: { provider: "supabase", dataModel: "relational", transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: [] } }), p.lease);
+    p.service.save("supabase", { environment: "test", url: "https://test-test.supabase.co", managementToken: "sbp_test_helper_fixture" });
+    await p.service.prepareEnvironment("test");
+    const saved = p.secrets.read().supabase!;
+    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    const key = "supabase:migrations:" + digest(saved.targets.test!.url);
+    const oldHelper = testResetSql(saved.resetNonce).replace("auth.users CONTINUE IDENTITY", "auth.users RESTART IDENTITY");
+    p.runs.putEffect(key, { ...p.runs.getEffect<object>(key), helperHash: digest(oldHelper) }, p.lease);
+    expect(p.service.list().supabase.environments.find(e => e.environment === "test")!.schemaApplied).toBe(true);
+    p.confirm.mockResolvedValueOnce(approved);
+    if (approved) {
+      await p.service.prepareEnvironment("test");
+      const sql = JSON.parse(p.request.mock.calls[1]![1]!.body as string).query;
+      expect(sql).toContain("auth.users CONTINUE IDENTITY CASCADE");
+      expect(sql).not.toContain("CREATE TABLE public.items");
+      expect(sql).not.toContain("auth.users RESTART IDENTITY");
+      await p.service.prepareEnvironment("test");
+      expect(p.request).toHaveBeenCalledTimes(2);
+    } else {
+      await expect(p.service.prepareEnvironment("test")).rejects.toThrow("Approval was declined");
+      expect(p.request).toHaveBeenCalledOnce();
+    }
+    expect(p.confirm).toHaveBeenCalledTimes(2);
   });
 
   it("disconnects without deleting project files and does not silently fall back to legacy credentials", () => {

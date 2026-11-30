@@ -62,6 +62,7 @@ describe("adaptive orchestration policy", () => {
     ["Unsupported external service Calendar", "application", "builder"],
     ["Supabase development requires an operator-reviewed migration", "environment", "operator"],
     ["Supabase is unconfigured", "environment", "operator"],
+    ["Supabase test reset failed (403) during test data cleanup", "environment", "operator"],
     ["OpenRouter provider rate limit", "provider", "retry"],
     ["Model triage stopped without a diagnosis or test correction", "provider", "retry"],
     ["TypeError: total is undefined", "application", "builder"],

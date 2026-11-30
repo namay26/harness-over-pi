@@ -110,7 +110,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.harness_verify_test(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.harness_verify_test(text) TO service_role;
-CREATE OR REPLACE FUNCTION public.harness_reset_test(reset_nonce text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$\nDECLARE t text;\nBEGIN\n  IF NOT EXISTS (SELECT 1 FROM public.harness_test_guard WHERE id=true AND nonce=reset_nonce) THEN RAISE EXCEPTION 'Wrong test project marker'; END IF;\n  FOR t IN SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' AND tablename <> 'harness_test_guard' LOOP\n    EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE',t);\n  END LOOP;\n  TRUNCATE TABLE auth.users RESTART IDENTITY CASCADE;\nEND $$;\nREVOKE ALL ON FUNCTION public.harness_reset_test(text) FROM PUBLIC, anon, authenticated;\nGRANT EXECUTE ON FUNCTION public.harness_reset_test(text) TO service_role;\n`;
+CREATE OR REPLACE FUNCTION public.harness_reset_test(reset_nonce text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$\nDECLARE t text;\nBEGIN\n  IF NOT EXISTS (SELECT 1 FROM public.harness_test_guard WHERE id=true AND nonce=reset_nonce) THEN RAISE EXCEPTION 'Wrong test project marker'; END IF;\n  FOR t IN SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname='public' AND tablename <> 'harness_test_guard' LOOP\n    EXECUTE format('TRUNCATE TABLE public.%I RESTART IDENTITY CASCADE',t);\n  END LOOP;\n  TRUNCATE TABLE auth.users CONTINUE IDENTITY CASCADE;\nEND $$;\nREVOKE ALL ON FUNCTION public.harness_reset_test(text) FROM PUBLIC, anon, authenticated;\nGRANT EXECUTE ON FUNCTION public.harness_reset_test(text) TO service_role;\n`;
 }
 
 // Reset only an explicitly marked test project using a host-only administrative credential.
@@ -128,7 +128,8 @@ export async function resetSupabaseTest(dir: string, request = fetch, secrets = 
       headers: { apikey: key, ...(legacyServiceKey ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "application/json" }, body: JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     await response.body?.cancel();
-    if (!response.ok && !(optional && response.status === 404)) throw new Error(`Supabase test reset failed (${response.status}). Check test-only reset SQL, marker and credential; no production fallback is allowed.`);
+    const phase = path.endsWith("harness_verify_test") ? "test-marker verification" : path.includes("/storage/") ? "test storage cleanup" : "test data cleanup";
+    if (!response.ok && !(optional && response.status === 404)) throw new Error(`Supabase test reset failed (${response.status}) during ${phase}. Check test-only reset SQL, marker and credential; no production fallback is allowed.`);
   };
   // Verify the marker before any storage cleanup; the probe RPC does not change data.
   await call("/rest/v1/rpc/harness_verify_test", { reset_nonce: target.resetNonce });

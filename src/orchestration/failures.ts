@@ -10,7 +10,7 @@ export function classifyFailure(detail: string, stage: "build" | "checks" | "ver
   if (/Test rewrite not accepted:|Test not counted:|No test for this deliverable|test\.(?:skip|only|fixme)|asserts nothing|test.*(?:syntax error|parse error)/i.test(detail)) {
     return { kind: "incorrect-test", recovery: "verifier", reason: "Verification evidence needs correction or independent review." };
   }
-  if (/operator-reviewed migration|Supabase is unconfigured|Supabase (?:development|test|production) (?:requires|needs)|reviewed schemaHash/i.test(detail)) {
+  if (/operator-reviewed migration|Supabase test reset failed|Supabase is unconfigured|Supabase (?:development|test|production) (?:requires|needs)|reviewed schemaHash/i.test(detail)) {
     return { kind: "environment", recovery: "operator", reason: "Configure the required backend or review/apply the database migration; preserve the approved requirements." };
   }
   if (/BudgetExhausted|request limit|rate.?limit|provider|openrouter|builder finished without changing|model.*(?:unavailable|stalled|without a diagnosis|without changing|without calling|invalid|request failed|not registered)|\b(?:429|502|503)\b.*(?:model|API)/i.test(detail)) {

@@ -59,6 +59,15 @@ export class SupabaseMigrations {
       helperHash: environment === "test" ? digest(testResetSql(connection.resetNonce)) : undefined } satisfies Applied, this.o.lease());
   }
 
+  // Detect a reviewed test helper that no longer matches the current host implementation.
+  testHelperNeedsUpdate(): boolean {
+    const connection = this.o.secrets.read().supabase;
+    const target = connection?.targets.test;
+    if (!target) return false;
+    const applied = this.o.runs.getEffect<Applied>(this.key(target.url));
+    return !!applied?.helperHash && applied.helperHash !== digest(testResetSql(connection!.resetNonce));
+  }
+
   // Serialize migration approvals and reject changed SQL, targets or prior migration history.
   async apply(environment: TargetEnvironment, signal?: AbortSignal) {
     if (this.active) throw new Error("A migration is already awaiting approval or running.");

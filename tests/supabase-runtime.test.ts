@@ -63,6 +63,8 @@ describe("Supabase runtime isolation", () => {
     expect(sql).toContain("REVOKE ALL ON FUNCTION public.harness_reset_test(text) FROM PUBLIC, anon, authenticated");
     expect(sql).toContain(s.config.test.resetNonce);
     expect(sql).toContain("harness_verify_test");
+    expect(sql).toContain("TRUNCATE TABLE auth.users CONTINUE IDENTITY CASCADE");
+    expect(sql).not.toContain("TRUNCATE TABLE auth.users RESTART IDENTITY");
     expect(readFileSync(join(s.dir, ".builder", "runtime", "supabase-compose.yaml"), "utf8")).toContain("supabase-test/app:/app");
   });
 

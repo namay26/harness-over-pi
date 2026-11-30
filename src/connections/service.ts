@@ -236,7 +236,7 @@ export class ProjectConnections {
     if (!usesSupabase(this.o.projectDir)) return;
     this.o.authorize();
     const target = readSupabaseConfig(this.o.projectDir, this.secrets)[environment];
-    if (target.schemaHash === supabaseSchemaHash(this.o.projectDir)) return;
+    if (target.schemaHash === supabaseSchemaHash(this.o.projectDir) && (environment !== "test" || !this.migrations.testHelperNeedsUpdate())) return;
     const result = await this.applyMigration(environment, signal);
     if ("cancelled" in result && result.cancelled) throw new Error(`Supabase ${environment} requires migration approval. Approval was declined; continue when ready to review it again.`);
     requireSupabase(this.o.projectDir, environment, this.secrets);
