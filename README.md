@@ -145,7 +145,7 @@ Set `DEV_PORT` and `REVIEW_PORT` if ports 3001/3030 are occupied. Production che
 
 ## Browser workspace
 
-The minimal frontend includes conversation and a message composer, pending questions and explicit plan approval, a live preview, Activity, References, Runs and Results panels. Import supporting files, cancel a run, continue interrupted work, restore a source checkpoint, and record acceptance/correction from the page. Deployment buttons use the existing configured target and verified-artifact checks; credentials and cloud provisioning remain operator-managed.
+The frontend centers the conversation and composer, with collapsible tool traces interleaved with messages. A right workspace opens automatically during building or when a preview is available; use Open/Hide workspace to control it. It contains the live preview, Activity, References, Runs, Results and Connections. Pending questions, explicit plan approval and SQL review stay beside the conversation. Import supporting files, cancel a run, continue interrupted work, restore a source checkpoint, and record acceptance/correction from the page. Deployment buttons use the existing configured target and verified-artifact checks; credentials and cloud provisioning remain operator-managed.
 
 Conversation, run history and results survive reload/restart. Question IDs reject stale or duplicate answers. An interrupted question is discarded at restart and reissued when saved work is continued. Empty browser approvals are rejected; CLI Enter-to-approve remains available. New requests can queue while work is active, and typed drafts survive live event updates. Discussion text cannot execute slash commands; explicit workspace controls map to an allowlist of existing actions.
 

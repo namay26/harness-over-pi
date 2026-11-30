@@ -81,7 +81,7 @@ Backend runtime configuration is supplied separately to application containers. 
 |---|---|
 | Planning | Submit a request, answer clarification questions, approve/decline a plan, or send a correction. Read-only questions can take a discussion route. |
 | Building | Build and modify a Next.js/TypeScript app through Pi. Recipes suggest starting implementations; missing recipes do not reject the requested features. |
-| Live review | Watch activity and the preview, submit feedback, inspect screenshots and see Thinking while work is active. A ready preview is not a verification verdict. |
+| Live review | Use centered chat with inline, collapsible tool traces. A right workspace opens when building starts or a preview is available; it can be shown/hidden manually. Submit feedback, review screenshots and see Thinking while work is active. A ready preview is not a verification verdict. |
 | References | Import Markdown, text, text-based PDF, PNG, JPEG and WebP files. Image inspection depends on model support. |
 | Managed local database | Use the Docker Postgres database, Drizzle schema tooling, and a separate resettable test database. |
 | Existing database | Configure a custom or externally hosted database through runtime environment files. The harness no longer forces its Postgres URL or migrations onto that app. Custom database migration/reset adapters are not automatically provided. |
@@ -151,6 +151,24 @@ Host tools resolve provider credentials locally. Connection forms send credentia
 
 New connections are stored in ignored repository `.harness/connections/` files keyed by project path, outside generated source and Docker mounts. Directories are mode 0700 and files 0600. Storage is local plaintext, not an encrypted vault. Credential fields clear after saving and do not repopulate. Public Supabase keys intentionally reach application runtime/browser configuration; privileged keys remain host-only. Disconnect removes local provider credentials and disables legacy fallback for that provider; it does not delete cloud resources or erase generated runtime configuration.
 
+## Self-improvement: current behavior and proposed next steps
+
+Current behavior is bounded adaptation. Outcome records track task categories, route, capabilities/tool usage, independent verification, repairs, latency, model requests, available token/cost measurements, and explicit acceptance/correction. The learning policy evaluates a preference between full execution and the existing bounded visual-change route. It uses distinct eligible requests, a minimum evidence threshold and routing replay gates; active versions can be rolled back. This replay checks routing decisions, not application quality on fresh live builds.
+
+The next stages are proposals, not implemented features:
+
+| Stage | Implementation | Evidence required |
+|---|---|---|
+| Improve observations | Add structured failure signatures and sanitized repair summaries linked to source/test evidence and policy/model versions. Distinguish provider/setup failures from agent implementation failures. | A record explains what failed, which change fixed it, whether independent verification passed, and whether the user accepted/corrected it. |
+| Learn reusable guidance | Extract small candidate instructions from repeated independently verified repairs. Bind each candidate to task/backend/framework conditions, evidence IDs and an expiry/version. Keep candidates disabled initially. | Repeated success on distinct requests; no credentials, user data or untrusted instructions promoted into guidance. |
+| Evaluate candidates | Compare a baseline and one candidate on fresh held-out application tasks in disposable workspaces, using equivalent models and budgets. Start with notes/CRUD, auth/isolation, migrations, visual changes and deployment failures. | Actual build/browser success, user corrections where available, repair rounds, requests and latency. Routing replay alone cannot establish a quality improvement. |
+| Adapt orchestration | Allow evaluated preferences for initial tools, model selection and repair order within existing roles. Retrieve only relevant accepted guidance for the current task. | Better observed completion or lower resource use without a quality regression. Report missing/unknown metrics instead of estimating success. |
+| Promote and revert | Version candidates, first observe recommendations without changing execution, then enable on a limited set of eligible tasks. Retain the baseline and automatic regression rollback. | Candidate evidence, evaluation results, activation history and a measurable comparison with the baseline. |
+
+The fixed boundaries stay in the controller: role permissions, project/environment targeting, independent verification, credential isolation, exact migration approval and verified-artifact deployment. Learned guidance cannot change those rules. Application feedback and provider responses remain evidence to inspect, not executable policy instructions.
+
+For the next MVP, implement **repair memory plus a small real application evaluation suite** before adding more agents or attempting model fine-tuning. For example, repeated verified fixes for a Supabase ownership bug can propose a scoped instruction to check ownership on every note mutation. It becomes active only after fresh isolation tasks pass without regressing other behavior.
+
 ## Implemented MVP and remaining work
 
 The Connections panel saves, tests and disconnects existing Supabase/Vercel projects without JSON edits. Saving performs no provider mutation. Validation checks access; Supabase inspection reads only public-role schema metadata, not table rows. Existing legacy configuration is still supported but is not automatically imported into the panel.
@@ -209,7 +227,7 @@ sequenceDiagram
 
 ## Validation and remaining limits
 
-The latest code baseline passes **584 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **584 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
@@ -219,7 +237,7 @@ Other remaining limits are the configured Next.js/npm/Docker runtime, custom-bac
 
 | Responsibility | Entry points |
 |---|---|
-| Workspace and startup | [CLI and host composition](../src/cli.ts), [browser page](../src/review/page.ts), [HTTP and SSE server](../src/review/server.ts) |
+| Workspace and startup | [CLI and host composition](../src/cli.ts), [browser page](../src/review/page.ts), [conversation traces](../src/review/conversation-page.ts), [workspace styles](../src/review/styles.ts), [HTTP and SSE server](../src/review/server.ts) |
 | Workflow and durable execution | [pipeline](../src/pipeline.ts), [run store](../src/runs/store.ts), [worker lease](../src/runs/worker.ts) |
 | Pi integration and permissions | [role sessions](../src/agents/session.ts), [capability policy](../src/tools/policy.ts), [tool runtime](../src/tools/runtime.ts) |
 | Backend setup | [advisory recommendations](../src/backend/recommend.ts), [starter preparation](../src/backend/recipes.ts), [Supabase configuration](../src/backend/supabase.ts) |
