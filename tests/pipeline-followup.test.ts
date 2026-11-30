@@ -43,7 +43,7 @@ describe("follow-up requests", () => {
     const { ui, said } = fakeUI();
     await handleMessage({ dir, agents: fake.agents, ui, checks: fakeChecks().checks, tests }, "change streaks");
 
-    expect(fake.specCalls[0]!.previous).toEqual(first);
+    expect(fake.specCalls[0]!.previous).toMatchObject(first);
     expect(said.join("\n")).toMatch(/added D4[\s\S]*changed D2[\s\S]*removed D3/);
     expect(tests.removed).toEqual([["D2", "D3"]]);
     expect(fake.buildInputs[0]!.changes).toContain("added D4");
@@ -55,7 +55,7 @@ describe("follow-up requests", () => {
     const fake = fakeAgents([next]);
     const tests = fakeTests();
     await handleMessage({ dir, agents: fake.agents, ui: fakeUI(["no"]).ui, checks: fakeChecks().checks, tests }, "change it");
-    expect(loadSpec(dir)).toEqual(first);
+    expect(loadSpec(dir)).toMatchObject(first);
     expect(tests.removed).toEqual([]);
     expect(fake.builds()).toBe(0);
   });

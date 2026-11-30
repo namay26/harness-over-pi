@@ -25,6 +25,11 @@ describe("containerBash", () => {
   it("reports a timeout the way pi expects", async () => {
     await expect(run(124, 3).result).rejects.toThrow("timeout:3");
   });
+  it("caps requested shell timeouts inside the container", async () => {
+    const { calls, result } = run(0, 3600);
+    await result;
+    expect(calls[0]).toContain("300");
+  });
 });
 
 /** A fake model that optionally writes a source file on each run. */
@@ -33,10 +38,11 @@ function builderWith(writes: boolean[]) {
   mkdirSync(join(dir, "app", "src", "db"), { recursive: true });
   writeFileSync(join(dir, "app", "src", "db", "schema.ts"), "export const STARTER_SCHEMA = 1;");
   const prompts: string[] = [];
+  const commands: string[][] = [];
   let options!: RoleSessionOptions;
   const build = createBuilderAgent({
     projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
-    exec: async () => ({ code: 0, output: "" }),
+    exec: async (_dir, args) => { commands.push(args); return { code: 0, output: "" }; },
     createSession: async (o) => {
       options = o;
       return {
@@ -48,10 +54,22 @@ function builderWith(writes: boolean[]) {
       };
     },
   });
-  return { build, prompts, options: () => options, dir };
+  return { build, prompts, commands, options: () => options, dir };
 }
 
 describe("builder agent", () => {
+  it("finishes browser dependency setup before spending a model request", async () => {
+    const dir = projectDir();
+    let sessionStarted = false;
+    const build = createBuilderAgent({
+      projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
+      exec: async (_dir, args) => args.includes("e2e")
+        ? { code: 1, output: "browser image unavailable" } : { code: 0, output: "" },
+      createSession: async () => { sessionStarted = true; throw new Error("unexpected session"); },
+    });
+    await expect(build({ spec: spec(), failure: null, changes: null })).rejects.toThrow("browser image unavailable");
+    expect(sessionStarted).toBe(false);
+  });
   it("works only in app/ with file, shell and log tools, and gets the deliverables", async () => {
     const b = builderWith([true]);
     await b.build({ spec: spec(), failure: null, changes: null });
@@ -64,6 +82,12 @@ describe("builder agent", () => {
     await b.build({ spec: spec(), failure: null, changes: null });
     expect(b.prompts[0]).toContain("STARTER_SCHEMA");
     expect(b.options().containerRoot).toBe("/app");
+  });
+  it("reads logs from the same development app its browser investigates", async () => {
+    const b = builderWith([true]);
+    await b.build({ spec: spec(), failure: null, changes: null });
+    await b.options().customTools.find((tool) => tool.name === "app_logs")!.execute("logs", {}, undefined, undefined, {} as never);
+    expect(b.commands.at(-1)).toEqual(["logs", "--no-color", "--tail", "60", "web-dev"]);
   });
   it("accepts a resumed build that was already written before the interruption", async () => {
     const dir = projectDir();

@@ -1,4 +1,5 @@
 import { readJson, writeJson } from "./state.ts";
+import { delay } from "./runs/context.ts";
 
 const PER_MINUTE = 20;
 const WINDOW_MS = 60_000;
@@ -27,15 +28,16 @@ export class Budget {
     return this.read().count;
   }
 
-  async take(): Promise<void> {
+  async take(signal?: AbortSignal): Promise<void> {
     for (;;) {
+      signal?.throwIfAborted();
       const usage = this.read();
       if (usage.count >= this.limit) throw new BudgetExhausted();
       if (usage.recent.length < PER_MINUTE) {
         writeJson(this.file, { day: usage.day, count: usage.count + 1, recent: [...usage.recent, this.now()] });
         return;
       }
-      await new Promise((r) => setTimeout(r, usage.recent[0]! + WINDOW_MS - this.now()));
+      await delay(usage.recent[0]! + WINDOW_MS - this.now(), signal);
     }
   }
 }

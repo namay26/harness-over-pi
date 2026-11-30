@@ -2,5 +2,6 @@
 node_modules/
 workspaces/
 .pi-home/
+.harness/
 .superpowers/
 config/models-store.json

@@ -20,8 +20,23 @@ export const SpecSchema = Type.Object({
     does: Type.String(),
     source: StringEnum(["said", "asked", "assumed"] as const),
     check: Type.String({ description: "What a browser can do and observe to prove it works" }),
+    sources: Type.Optional(Type.Array(Type.Object({
+      referenceId: Type.String({ pattern: "^ref_[a-f0-9]{24}$" }),
+      locator: Type.String({ minLength: 1, maxLength: 200 }),
+      quote: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+    }), { maxItems: 5, description: "Cite imported documents using exact section quotes. Images use locator image with no text quote." })),
   })),
   notBuilding: Type.Array(Type.String()),
   constraints: Type.Array(Type.String()),
   needsAccounts: Type.Boolean(),
+  backendRequirements: Type.Object({
+    provider: Type.Optional(StringEnum(["postgres", "supabase"] as const)),
+    database: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    externalDatabase: Type.Optional(Type.Boolean({ description: "True when the user requires an externally hosted database rather than the local starter container." })),
+    authenticationProvider: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    storageProvider: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    dataModel: StringEnum(["unspecified", "relational", "document", "key-value", "none"] as const),
+    transactions: Type.Boolean(), uploads: Type.Boolean(), realtime: Type.Boolean(), backgroundJobs: Type.Boolean(),
+    services: Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 10 }),
+  }, { description: "Preserve all in-scope requirements, including custom databases and services beyond the starters. Use unspecified for no database preference; identify setup dependencies without dropping requested features." }),
 });

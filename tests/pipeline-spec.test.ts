@@ -37,7 +37,7 @@ describe("spec stage", () => {
     const dir = projectDir();
     const { ui, said } = fakeUI();
     await handleMessage({ dir, agents: fakeAgents([settled]).agents, ui, checks, tests: fakeTests() }, "tracker");
-    expect(loadSpec(dir)).toEqual(settled);
+    expect(loadSpec(dir)).toMatchObject(settled);
     expect(loadState(dir)).toMatchObject({ stage: "done", specVersion: 1 });
     expect(said.join("\n")).toMatch(/D1.*check off a habit.*\(assumed\)/);
   });
@@ -64,7 +64,7 @@ describe("spec stage", () => {
     const fake = fakeAgents([settled]);
     await handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, checks, tests: fakeTests() }, "continue");
     expect(fake.specCalls).toHaveLength(0);
-    expect(loadSpec(dir)).toEqual(settled);
+    expect(loadSpec(dir)).toMatchObject(settled);
   });
 
   it("prints a plain reply and changes nothing when no change was asked", async () => {

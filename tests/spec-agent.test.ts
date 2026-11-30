@@ -48,6 +48,12 @@ describe("spec agent", () => {
     expect(a.options().tools).toEqual(["submit_spec"]);
     expect(a.results[0]).toMatchObject({ terminate: true });
   });
+  it("supports read-only discussion before a spec exists", async () => {
+    const a = agentWith([{ reply: "It can build a web app." }]);
+    await expect(a.run({ messages: ["Explain this harness"], previous: null, mode: "discussion" })).resolves.toEqual({ reply: "It can build a web app." });
+    expect(a.options().tools).toEqual(["reply_only"]);
+    expect(a.options().resume).toBe(false);
+  });
   it("returns problems to the model as a tool error", async () => {
     const a = agentWith([{ ...good, deliverables: [] }, good]);
     await expect(a.run({ messages: ["tracker"], previous: null })).resolves.toEqual({ spec: good });

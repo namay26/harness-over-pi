@@ -1,0 +1,6 @@
+{
+  "dependencies": { "@supabase/ssr": "0.12.7", "@supabase/supabase-js": "2.119.2" },
+  "files": ["src/lib/supabase/config.ts", "src/lib/supabase/server.ts", "src/lib/supabase/browser.ts", "src/lib/supabase/items.ts", "src/proxy.ts"],
+  "authFiles": ["src/lib/require-user.ts", "src/app/sign-in/page.tsx", "src/app/sign-up/page.tsx", "src/app/account/page.tsx", "src/app/auth/confirm/route.ts", "src/components/supabase-auth-form.tsx", "src/components/supabase-sign-out.tsx"],
+  "storageFiles": ["src/app/api/uploads/route.ts", "src/app/api/uploads/[id]/route.ts", "src/app/uploads/page.tsx", "src/lib/supabase/uploads.ts", "src/components/supabase-uploads.tsx"]
+}

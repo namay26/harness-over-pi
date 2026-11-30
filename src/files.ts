@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, relative } from "node:path";
 
 /** Every file under a folder, sorted; empty if the folder does not exist. */
 export function listFiles(dir: string, skip: string[] = []): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name))
-    .filter((file) => !relative(dir, file).split(sep).some((part) => skip.includes(part)))
-    .sort();
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (skip.includes(entry.name)) return [];
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) return listFiles(file, skip);
+    return entry.isFile() ? [file] : [];
+  }).sort();
 }
 
 /** Fingerprint of a folder's file names and contents, used to detect whether an agent changed it. */

@@ -1,3 +1,6 @@
+import type { TaskDecision } from "./orchestration/policy.ts";
+import type { FailureDecision } from "./orchestration/failures.ts";
+
 export type { Role } from "./config.ts";
 import type { Role } from "./config.ts";
 
@@ -17,6 +20,7 @@ export interface Deliverable {
   does: string;
   source: "said" | "asked" | "assumed";
   check: string;
+  sources?: { referenceId: string; locator: string; quote?: string }[];
 }
 
 export interface Spec {
@@ -26,6 +30,33 @@ export interface Spec {
   notBuilding: string[];
   constraints: string[];
   needsAccounts: boolean;
+  backendRequirements?: BackendRequirements;
+  backend?: BackendRecommendation;
+}
+
+export interface BackendRequirements {
+  provider?: "postgres" | "supabase";
+  database?: string;
+  externalDatabase?: boolean;
+  authenticationProvider?: string;
+  storageProvider?: string;
+  dataModel: "unspecified" | "relational" | "document" | "key-value" | "none";
+  transactions: boolean;
+  uploads: boolean;
+  realtime: boolean;
+  backgroundJobs: boolean;
+  services: string[];
+}
+
+export interface BackendRecommendation {
+  provider?: "postgres" | "supabase";
+  recipe: "postgres" | "postgres-auth" | "postgres-storage" | "postgres-auth-storage"
+    | "supabase" | "supabase-auth" | "supabase-storage" | "supabase-auth-storage";
+  reason: string;
+  authentication: "none" | "email-password";
+  storage: "none" | "local" | "supabase";
+  assumptions: string[];
+  advisories: string[];
 }
 
 export type Status = "pass" | "fail" | "untested";
@@ -39,6 +70,10 @@ export interface Result {
 export type Stage = "spec" | "approval" | "build" | "checks" | "verify" | "done";
 
 export interface State {
+  runId?: string;
+  task?: TaskDecision;
+  failure?: FailureDecision;
+  verifiedSource?: Record<string, string>;
   stage: Stage;
   round: number;
   specVersion: number;

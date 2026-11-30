@@ -1,0 +1,15 @@
+{
+  "dependencies": { "better-auth": "1.7.29" },
+  "files": [
+    "src/lib/auth.ts",
+    "src/lib/auth-client.ts",
+    "src/lib/require-user.ts",
+    "src/db/auth-schema.ts",
+    "src/app/api/auth/[...all]/route.ts",
+    "src/app/sign-in/page.tsx",
+    "src/app/sign-up/page.tsx",
+    "src/app/account/page.tsx",
+    "src/components/auth-form.tsx",
+    "src/components/sign-out.tsx"
+  ]
+}
