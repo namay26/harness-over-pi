@@ -76,6 +76,19 @@ describe("local project connections", () => {
     expect(() => p.service.save("supabase", { environment: "development", url: "https://development-test.supabase.co", publishableKey: "sb_secret_bad" })).toThrow("service-role");
   });
 
+  it("shares development with production host-side without copying test credentials or schema approvals", () => {
+    const p = setup(); p.saveSupabase();
+    p.service.save("supabase", { environment: "development", url: "https://development-test.supabase.co", publishableKey: "sb_publishable_development", managementToken: "sbp_local_fixture" });
+    p.service.shareProduction();
+    const saved = p.secrets.read().supabase!;
+    expect(saved.targets.production).toMatchObject({ url: saved.targets.development!.url, managementToken: "sbp_local_fixture", schemaHash: "0".repeat(64) });
+    expect(saved.targets.test!.url).not.toBe(saved.targets.production!.url);
+    expect(() => readSupabaseConfig(p.dir, p.secrets)).not.toThrow();
+    expect(() => p.service.save("supabase", { environment: "production", url: saved.targets.test!.url, publishableKey: "sb_publishable_invalid_target" })).toThrow("distinct");
+    expect(JSON.stringify(p.service.list())).not.toContain("sbp_local_fixture");
+    expect(p.request).not.toHaveBeenCalled();
+  });
+
   it("never follows a redirect or echoes provider bodies and transport errors", async () => {
     const p = setup(); p.saveVercel();
     p.request.mockResolvedValueOnce(new Response("vercel-private-test-token", { status: 401 }));

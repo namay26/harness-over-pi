@@ -124,7 +124,7 @@ Custom environment configuration lives in the project's `.builder/runtime/develo
 
 ### Supabase connection
 
-Use Connections to save three distinct hosted project origins and public keys. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually and acknowledge its exact source hash, or ask the agent to apply pending migrations using the saved host migration token. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
+Use Connections to save development, disposable test and production targets. Development and production may share a project; test must remain separate. The Use development project for production action copies settings host-side without exposing credentials. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually and acknowledge its exact source hash, or ask the agent to apply pending migrations using the saved host migration token. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
 
 Saving and testing access does not establish schema readiness or provision a new project. The migration tool acknowledges schema only after successful provider application. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
 
@@ -186,7 +186,7 @@ Remaining priorities:
 
 `supabase_apply_migration` reads bounded source SQL from the project, presents full SQL in the browser approval, and uses the selected environment's private Management API token. It applies only new files in order; applied files cannot be edited or removed. The test helper is included only for the disposable test target. Successful provider application automatically acknowledges the schema. Pending intent is durable; uncertain results block automatic replay until the operator inspects remote state and reconciles through manual acknowledgement. There is no automatic SQL rollback or remote drift audit. See the [migration setup and recovery guide](supabase-vercel.md).
 
-The current Supabase workflow still requires all three distinct environments, a disposable test administrator key and a reset helper installed manually or through reviewed migration application. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
+The current Supabase workflow still requires three configured environment targets with a separate disposable test project, a disposable test administrator key and a reset helper installed manually or through reviewed migration application. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
 
 ## Connection and tool architecture
 
@@ -229,7 +229,7 @@ sequenceDiagram
 
 ## Validation and remaining limits
 
-The latest code baseline passes **603 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **607 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 

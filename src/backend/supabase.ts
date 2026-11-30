@@ -47,7 +47,7 @@ export function assertSupabaseAdminKey(value: unknown): boolean {
   return legacy;
 }
 
-// Restrict the MVP to distinct hosted Supabase projects and browser-safe publishable keys.
+// Validate hosted Supabase targets while keeping disposable tests separate from application data.
 export function readSupabaseConfig(dir: string, secrets = new ConnectionStore(dir)): SupabaseConfig {
   const file = join(dir, ".builder", "supabase.json");
   const saved = secrets.read();
@@ -62,15 +62,13 @@ export function readSupabaseConfig(dir: string, secrets = new ConnectionStore(di
     if (lstatSync(file).isSymbolicLink()) throw new Error("Supabase configuration must not be a symlink.");
     config = JSON.parse(readFileSync(file, "utf8")) as SupabaseConfig;
   }
-  const urls: string[] = [];
   for (const name of ["development", "test", "production"] as const) {
     const target = config[name];
     if (!target || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(target.url)) throw new Error(`Supabase ${name} requires an HTTPS hosted project origin.`);
     assertSupabasePublishableKey(target.publishableKey);
     if (typeof target.schemaHash !== "string" || !/^[a-f0-9]{64}$/.test(target.schemaHash)) throw new Error(`Supabase ${name} needs the reviewed schemaHash from /supabase status.`);
-    urls.push(target.url);
   }
-  if (new Set(urls).size !== 3) throw new Error("Supabase development, test and production must use three distinct projects.");
+  if (config.test.url === config.development.url || config.test.url === config.production.url) throw new Error("Supabase test and application environments must use distinct projects.");
   if (!/^[A-Z][A-Z0-9_]{2,100}$/.test(config.test.serviceRoleKeyEnv ?? "") || !/^[a-zA-Z0-9_-]{24,100}$/.test(config.test.resetNonce ?? "")) {
     throw new Error("Supabase test requires a host-only serviceRoleKeyEnv reference and a unique resetNonce.");
   }

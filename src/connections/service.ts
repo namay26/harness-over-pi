@@ -109,7 +109,7 @@ export class ProjectConnections {
       const same = previous?.url === url;
       const publishableKey = credential(input.publishableKey, same ? previous?.publishableKey : undefined);
       assertSupabasePublishableKey(publishableKey);
-      for (const other of ENVIRONMENTS) if (other !== environment && connection.targets[other]?.url === url) throw new Error("Development, test and production must use distinct Supabase projects.");
+      for (const other of ENVIRONMENTS) if (other !== environment && (environment === "test" || other === "test") && connection.targets[other]?.url === url) throw new Error("Disposable test and application environments must use distinct Supabase projects.");
       const managementToken = input.managementToken ? credential(input.managementToken) : same ? previous?.managementToken : undefined;
       connection.targets[environment] = { url, publishableKey, managementToken, schemaHash: same ? previous!.schemaHash : "0".repeat(64) };
       if (environment === "test") {
@@ -132,6 +132,15 @@ export class ProjectConnections {
     } else throw new Error("Unknown connection provider.");
     saved.disabled = saved.disabled?.filter((item) => item !== provider);
     this.secrets.write(saved);
+  }
+
+  // Explicitly share development settings with production without returning credentials to the browser.
+  shareProduction(): void {
+    this.o.authorize();
+    const saved = this.secrets.read().supabase;
+    const target = saved?.targets.development;
+    if (!target) throw new Error("Save the development Supabase project first.");
+    this.save("supabase", { environment: "production", url: target.url, publishableKey: target.publishableKey, managementToken: target.managementToken });
   }
 
   // Disconnect local credentials without deleting any remote project or application data.

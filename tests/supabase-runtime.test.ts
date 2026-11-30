@@ -20,6 +20,16 @@ function setup() {
 
 afterEach(() => vi.unstubAllEnvs());
 describe("Supabase runtime isolation", () => {
+  it("allows development and production to share a project while retaining isolated tests", () => {
+    const s = setup();
+    s.config.production = { ...s.config.development };
+    s.save();
+    const config = readSupabaseConfig(s.dir);
+    expect(config.production.url).toBe(config.development.url);
+    expect(config.test.url).not.toBe(config.production.url);
+    expect(requireSupabase(s.dir, "production").url).toBe(config.development.url);
+  });
+
   it("rejects shared environments and privileged client keys", () => {
     const s = setup();
     s.config.test.url = s.config.production.url;

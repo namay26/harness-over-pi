@@ -6,7 +6,7 @@ This MVP connects existing projects. It does not create accounts/projects, autom
 
 Open the local workspace's **Connections** tab. Supply credentials directly in these forms, rather than chat or generated source.
 
-1. Save each Supabase environment's project URL and publishable/anon key. Only the disposable **test** target accepts an administrator key. All three distinct environments are required by the maintained managed workflow.
+1. Save each Supabase environment's project URL and publishable/anon key. Only the disposable **test** target accepts an administrator key. All three environment targets must be configured, but development and production may share a project. Use **Use development project for production** to reuse settings without reentering credentials. Test must remain separate.
 2. Use **Test connection** to check access. After the build generates `app/supabase/*.sql`, show and review SQL, apply it manually in the indicated project's dashboard, then acknowledge it in Connections, or use the approved migration tool described below. The manual acknowledgement binds the current SQL hash and connection revision. For manual setup, install the displayed test helper only on the disposable test target.
 3. Save the Vercel token, project ID, optional team ID and optional production URL. Test access, then complete the production settings below. Saving or testing does not deploy.
 4. After successful app verification, use Deploy or ask the agent to deploy. Agent mutations show a concrete confirmation before publishing. Status and compatible rollback use the same host service.
@@ -31,7 +31,7 @@ The local journal records intent before sending SQL. Network failures, cancellat
 
 ## Configure Supabase
 
-Use three distinct hosted Supabase project origins for development, disposable verification, and production. Never designate a project with valuable data as the test project. Project branches with distinct origins can also provide isolation if your Supabase account supports them.
+Two hosted Supabase projects are sufficient: use one for development and production, and a second for disposable verification. Three separate projects remain supported. When development and production share a project, they share data and schema; migration approval explicitly identifies that impact. The migration journal is keyed by remote project, so an already applied migration is not replayed through the other environment alias. Never designate a project with valuable data as the test project. Project branches with distinct origins can also provide isolation if your Supabase account supports them.
 
 Create `workspaces/<name>/.builder/supabase.json` outside application source:
 

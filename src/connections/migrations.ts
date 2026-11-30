@@ -98,7 +98,9 @@ export class SupabaseMigrations {
     }
     const hash = digest(sql);
     const history = JSON.stringify(applied);
-    if (!await this.o.confirm(`Apply reviewed SQL to Supabase ${environment} at ${target.url}?\nMigration SHA256: ${hash}\nFiles: ${pending.join(", ").slice(0, 1000) || "test reset helper"}\n${environment === "production" ? "This changes the production database. " : ""}Review the complete SQL below before approving. Data and schema changes are not automatically rolled back.`, signal,
+    const shared = (["development", "production"] as const).filter(name => connection?.targets[name]?.url === target.url);
+    const sharedNotice = shared.length === 2 ? "Development and production share this project: this migration affects both, including deployed data. " : "";
+    if (!await this.o.confirm(`Apply reviewed SQL to Supabase ${environment} at ${target.url}?\nMigration SHA256: ${hash}\nFiles: ${pending.join(", ").slice(0, 1000) || "test reset helper"}\n${sharedNotice}${environment === "production" ? "This changes the production database. " : ""}Review the complete SQL below before approving. Data and schema changes are not automatically rolled back.`, signal,
       { target: target.url, environment, hash, sql })) return { cancelled: true };
     signal?.throwIfAborted();
     this.o.authorize();

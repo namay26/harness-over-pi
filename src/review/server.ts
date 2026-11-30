@@ -103,12 +103,16 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
       } else if (req.method === "POST" && url.pathname === "/connections") {
         if (!connections) throw new HttpError(503, "Connections are unavailable.");
         const value = await readJson(req, 16384) as Record<string, unknown>;
-        if (!value || !["supabase", "vercel"].includes(value.provider as string) || !["save", "validate", "remove", "acknowledge"].includes(value.action as string)) throw new HttpError(400, "Choose a connection provider and action.");
+        if (!value || !["supabase", "vercel"].includes(value.provider as string) || !["save", "validate", "remove", "acknowledge", "share-production"].includes(value.action as string)) throw new HttpError(400, "Choose a connection provider and action.");
         const provider = value.provider as "supabase" | "vercel";
         const state = store.snapshot();
         if (value.action !== "validate" && state.busy && !state.question) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
         if (value.action === "save") connections.save(provider, value);
         if (value.action === "remove") connections.remove(provider);
+        if (value.action === "share-production") {
+          if (provider !== "supabase") throw new HttpError(400, "Shared environments apply only to Supabase.");
+          connections.shareProduction();
+        }
         if (value.action === "acknowledge") {
           if (provider !== "supabase") throw new HttpError(400, "Schema acknowledgement applies only to Supabase.");
           connections.acknowledge(connectionEnvironment(value.environment), value.schemaHash, value.connectionRevision);
