@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { listFiles } from "../files.ts";
 import { loadSpec } from "../state.ts";
 import { assertExecution, executionFor } from "../runs/context.ts";
+import { ConnectionStore, TEST_SECRET_REF } from "../connections/store.ts";
 
 export type SupabaseEnvironment = "development" | "test" | "production";
 export interface SupabaseTarget { url: string; publishableKey: string; schemaHash: string; serviceRoleKeyEnv?: string; resetNonce?: string }
@@ -37,12 +38,30 @@ export function assertSupabasePublishableKey(value: unknown): asserts value is s
   if (!publicKey) throw new Error("Use a publishable key or legacy anon key; secret/service-role keys must never reach application environments.");
 }
 
+// Validate a host-only Supabase administrative key and report whether it uses the legacy JWT format.
+export function assertSupabaseAdminKey(value: unknown): boolean {
+  if (typeof value !== "string" || value.length > 4096 || /\s/.test(value)) throw new Error("Invalid Supabase test administrative key.");
+  let legacy = false;
+  try { legacy = JSON.parse(Buffer.from(value.split(".")[1] ?? "", "base64url").toString()).role === "service_role"; } catch {}
+  if (!legacy && !/^sb_secret_[a-zA-Z0-9_-]+$/.test(value)) throw new Error("The test reset credential must be a server secret or legacy service-role key.");
+  return legacy;
+}
+
 // Restrict the MVP to distinct hosted Supabase projects and browser-safe publishable keys.
-export function readSupabaseConfig(dir: string): SupabaseConfig {
+export function readSupabaseConfig(dir: string, secrets = new ConnectionStore(dir)): SupabaseConfig {
   const file = join(dir, ".builder", "supabase.json");
-  if (!existsSync(file)) throw new Error("Supabase is unconfigured. Create .builder/supabase.json; see docs/supabase-vercel.md.");
-  if (lstatSync(file).isSymbolicLink()) throw new Error("Supabase configuration must not be a symlink.");
-  const config = JSON.parse(readFileSync(file, "utf8")) as SupabaseConfig;
+  const saved = secrets.read();
+  if (saved.disabled?.includes("supabase")) throw new Error("Supabase is disconnected. Configure it in Connections.");
+  const connection = saved.supabase;
+  let config: SupabaseConfig;
+  if (connection) {
+    config = { ...connection.targets, test: { ...connection.targets.test, serviceRoleKeyEnv: TEST_SECRET_REF, resetNonce: connection.resetNonce } } as SupabaseConfig;
+    if (!connection.testAdminKey) throw new Error("Supabase test requires its administrative key in Connections before verification.");
+  } else {
+    if (!existsSync(file)) throw new Error("Supabase is unconfigured. Open Connections to configure it; legacy .builder/supabase.json is also supported.");
+    if (lstatSync(file).isSymbolicLink()) throw new Error("Supabase configuration must not be a symlink.");
+    config = JSON.parse(readFileSync(file, "utf8")) as SupabaseConfig;
+  }
   const urls: string[] = [];
   for (const name of ["development", "test", "production"] as const) {
     const target = config[name];
@@ -59,18 +78,18 @@ export function readSupabaseConfig(dir: string): SupabaseConfig {
 }
 
 // Fail closed until the operator applies and acknowledges this exact environment schema.
-export function requireSupabase(dir: string, environment: SupabaseEnvironment): SupabaseTarget {
-  const config = readSupabaseConfig(dir);
+export function requireSupabase(dir: string, environment: SupabaseEnvironment, secrets?: ConnectionStore): SupabaseTarget {
+  const config = readSupabaseConfig(dir, secrets);
   const target = config[environment];
   const hash = supabaseSchemaHash(dir);
-  if (target.schemaHash !== hash) throw new Error(`Supabase ${environment} requires an operator-reviewed migration. Apply app/supabase/*.sql, then acknowledge schemaHash ${hash} in .builder/supabase.json.`);
+  if (target.schemaHash !== hash) throw new Error(`Supabase ${environment} requires an operator-reviewed migration. Apply app/supabase/*.sql, then acknowledge schemaHash ${hash} in Connections (or .builder/supabase.json for legacy setup).`);
   return target;
 }
 
 // Materialize only public client configuration; administrative keys remain on the host.
-export function writeSupabaseRuntime(dir: string): void {
+export function writeSupabaseRuntime(dir: string, secrets?: ConnectionStore): void {
   assertExecution(dir);
-  const config = readSupabaseConfig(dir);
+  const config = readSupabaseConfig(dir, secrets);
   const runtime = join(dir, ".builder", "runtime");
   mkdirSync(runtime, { recursive: true, mode: 0o700 });
   for (const environment of ["development", "test"] as const) {
@@ -97,14 +116,13 @@ CREATE OR REPLACE FUNCTION public.harness_reset_test(reset_nonce text) RETURNS v
 }
 
 // Reset only an explicitly marked test project using a host-only administrative credential.
-export async function resetSupabaseTest(dir: string, request = fetch): Promise<void> {
+export async function resetSupabaseTest(dir: string, request = fetch, secrets = new ConnectionStore(dir)): Promise<void> {
   assertExecution(dir);
-  const target = requireSupabase(dir, "test");
-  const key = process.env[target.serviceRoleKeyEnv!];
+  const target = requireSupabase(dir, "test", secrets);
+  const key = target.serviceRoleKeyEnv === TEST_SECRET_REF
+    ? secrets.read().supabase?.testAdminKey : process.env[target.serviceRoleKeyEnv!];
   if (!key || /[\r\n]/.test(key)) throw new Error(`Set host-only ${target.serviceRoleKeyEnv} before Supabase verification.`);
-  let legacyServiceKey = false;
-  try { legacyServiceKey = JSON.parse(Buffer.from(key.split(".")[1] ?? "", "base64url").toString()).role === "service_role"; } catch {}
-  if (!legacyServiceKey && !/^sb_secret_[a-zA-Z0-9_-]+$/.test(key)) throw new Error("The test reset credential must be a server secret or legacy service-role key.");
+  const legacyServiceKey = assertSupabaseAdminKey(key);
   const signal = executionFor(dir)?.signal;
   const call = async (path: string, body: unknown, optional = false) => {
     const timeout = AbortSignal.timeout(30_000);

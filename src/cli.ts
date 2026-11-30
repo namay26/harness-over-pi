@@ -23,21 +23,20 @@ import { startReviewServer } from "./review/server.ts";
 import { PreviewSupervisor } from "./preview/supervisor.ts";
 import { captureSource } from "./preview/source.ts";
 import { prepareBackend } from "./backend/recipes.ts";
-import { usesManagedPostgres } from "./sandbox/database.ts";
 import { ReferenceStore, importReferencePath } from "./references/store.ts";
 import { RunStore } from "./runs/store.ts";
 import { ProjectWorker } from "./runs/worker.ts";
 import { executionFor } from "./runs/context.ts";
 import { stopExecutionContainers } from "./sandbox/docker.ts";
-import { DeploymentManager, type DeployConfig } from "./deploy/index.ts";
 import { LearningPolicy } from "./learning/policy.ts";
 import { finishOutcome, recoverOutcomes } from "./learning/recorder.ts";
 import { listOutcomes, setOutcomeUserSignal } from "./learning/outcomes.ts";
 import { buildOutcomeReport, renderOutcomeReport } from "./learning/reports.ts";
 import { classifyTask } from "./orchestration/policy.ts";
-import { VercelDeploymentManager, type VercelDeployConfig } from "./deploy/vercel.ts";
-import { usesSupabase, requireSupabase, readSupabaseConfig, supabaseSchemaHash, writeSupabaseRuntime } from "./backend/supabase.ts";
-import { freezeVerifiedArtifact, loadVerifiedArtifact } from "./runs/artifacts.ts";
+import { readSupabaseConfig, supabaseSchemaHash, writeSupabaseRuntime } from "./backend/supabase.ts";
+import { ProjectConnections } from "./connections/service.ts";
+import { bindConnectionTools } from "./tools/connections.ts";
+import { freezeVerifiedArtifact } from "./runs/artifacts.ts";
 
 const webOnly = process.argv.includes("--web");
 const name = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "app";
@@ -65,10 +64,6 @@ try {
   activity.onAnswer = (id, text) => interactions.answer(id, text);
   const reviewPort = Number(process.env.REVIEW_PORT ?? 3030);
   if (!Number.isInteger(reviewPort) || reviewPort < 1024 || reviewPort > 65535) throw new Error("REVIEW_PORT must be between 1024 and 65535.");
-  const review = await startReviewServer({
-    store: activity, projectDir: dir, port: reviewPort, references, authorize: () => worker.assert(),
-    onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
-  });
   const rl = webOnly ? undefined : createInterface({ input: process.stdin, output: process.stdout });
   const ui: UI = {
     say(text) {
@@ -84,6 +79,24 @@ try {
       return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: executionFor(dir)?.signal })).trim().toLowerCase() === "yes";
     },
   };
+
+  const connections = new ProjectConnections({
+    projectDir: dir, runs: store, lease: () => worker.token(),
+    authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
+    onDeployment: (result) => activity.publish({ type: "deployment.updated", message: JSON.stringify(result) }),
+    confirm: async (text, signal) => {
+      const execution = executionFor(dir)?.signal;
+      const combined = signal && execution ? AbortSignal.any([signal, execution]) : signal ?? execution;
+      return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: combined })).trim().toLowerCase() === "yes";
+    },
+  });
+  activity.onDeploymentState = () => connections.deploymentMetadata();
+  const unbindConnections = bindConnectionTools(dir, connections);
+  const review = await startReviewServer({
+    store: activity, projectDir: dir, port: reviewPort, references, connections, authorize: () => worker.assert(),
+    onConnectionChanged: (provider) => activity.publish({ type: "connection.updated", message: provider }),
+    onReferenceImported: (reference) => activity.publish({ type: "reference.imported", message: `${reference.id}: ${reference.name}` }),
+  });
 
   const onTool = (line: string) => console.log(`  · ${line}`);
   const onEvent = (event: ToolEvent) => {
@@ -109,19 +122,6 @@ try {
     run: runTests,
   };
   const used = () => `${budget.used()}/${budget.limit} model requests used today`;
-
-  const deployment = new DeploymentManager({
-    projectDir: dir,
-    authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
-    journal: { get: (key) => store.getEffect(key), put: (key, value) => store.putEffect(key, value, worker.token()) },
-  });
-
-  // Require explicit operator configuration before any remote deployment action.
-  function deploymentConfig(): (DeployConfig & { provider?: "ssh" }) | VercelDeployConfig {
-    const value = readJson<(DeployConfig & { provider?: "ssh" }) | VercelDeployConfig>(join(dir, ".builder", "deploy.json"));
-    if (!value) throw new Error("Deployment is unconfigured. See src/deploy/README.md and create .builder/deploy.json when a host is ready.");
-    return value;
-  }
 
   // Serialize CLI messages and browser feedback through the approval pipeline.
   async function execute(message: string, context: QueuedExecution): Promise<"waiting" | "complete" | void> {
@@ -161,26 +161,9 @@ try {
       if (["/deploy", "/deploy-status", "/rollback"].includes(message.trim())) {
         context.task = classifyTask(`Deployment ${message.trim()}`, loadSpec(dir));
         context.persist?.();
-        const target = deploymentConfig();
-        const action = message.trim();
-        if (target.provider === "vercel") {
-          const supabase = usesSupabase(dir);
-          if (action === "/deploy" && !supabase && usesManagedPostgres(dir)) throw new Error("The managed local Postgres database cannot run on Vercel. Configure an external database or use the SSH target.");
-          const production = supabase ? action === "/deploy" ? requireSupabase(dir, "production") : readSupabaseConfig(dir).production : undefined;
-          const config = production ? { ...target, supabaseUrl: production.url, reviewedSchemaHash: production.schemaHash } : target;
-          const vercel = new VercelDeploymentManager({ projectDir: dir, backend: supabase ? "supabase" : "external", storage: loadSpec(dir)?.backend?.storage,
-            authorize: () => { worker.assert(); context.signal.throwIfAborted(); },
-            journal: { get: (key) => store.getEffect(key), put: (key, record) => store.putEffect(key, record, worker.token()) },
-          });
-          const result = action === "/deploy" ? await vercel.deploy(loadVerifiedArtifact(dir, store), config, context.signal)
-            : action === "/rollback" ? await vercel.rollback(config, context.signal) : await vercel.status(config, context.signal);
-          ui.say(result ? `${result.stage}: ${result.revision} at ${result.url ?? result.deploymentUrl ?? "pending"}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No Vercel deployment recorded.");
-        } else {
-          if (usesSupabase(dir)) throw new Error("Supabase-backed apps currently deploy through the Vercel target. The SSH target manages local Postgres/storage.");
-          const result = action === "/deploy" ? await deployment.deploy(loadVerifiedArtifact(dir, store), target, context.signal)
-            : action === "/rollback" ? await deployment.rollback(target, context.signal) : await deployment.status(target, context.signal);
-          ui.say(result ? `${result.stage}: ${result.revision} at ${result.url}${result.healthy === undefined ? "" : ` (healthy: ${result.healthy})`}` : "No deployment recorded.");
-        }
+        const action = message.trim() === "/deploy" ? "deploy" : message.trim() === "/rollback" ? "rollback" : "status";
+        const result = await connections.deployment(action, false, context.signal);
+        ui.say(JSON.stringify(result));
         return;
       }
       if (message.trim() === "/import") throw new Error("Usage: /import <local file path>");
@@ -247,7 +230,7 @@ try {
     },
   });
   activity.onAction = (action) => queue.enqueue(action === "continue" ? "continue" : `/${action}`);
-  shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); };
+  shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); unbindConnections(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
   if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
   if (loadState(dir).specVersion > 0) preview.observe();

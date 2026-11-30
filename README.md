@@ -173,11 +173,16 @@ The deterministic policy remains the safety floor. Routing, capability enforceme
 
 ## Supabase and Vercel
 
+
+Use the workspace **Connections** tab to save/test existing Supabase and Vercel projects. Privileged keys stay in ignored host files under `.harness/connections/`, outside generated source and Docker mounts (0700 directories, 0600 files; local plaintext). Credential fields clear after saving and API metadata omits keys. Supabase SQL application remains manual, with exact source-hash acknowledgement in the panel; provider-account OAuth and provisioning are deferred.
+
+Agents can inspect connections with `connections_list`, `connections_validate`, `connections_schema`, and request `deployment_status`, `deployment_deploy` or `deployment_rollback`. Deployment mutations require an eligible role/capability and explicit destination/artifact confirmation. UI and CLI use the same host service. Vercel production variables and staging settings still need dashboard setup; tests use mocked cloud transport, not a live release.
+
 Projects can explicitly select the Supabase backend for shared or account-owned data, email/password accounts, and private uploads. Recipes preserve existing implementations instead of forcing provider/user/storage migrations; approved custom migration code can be built, while remote data/schema changes remain operator-managed. The maintained private Supabase upload recipe requires accounts and limits files to 4 MiB; explicitly requested custom auth/storage implementations are handled separately.
 
-Configure distinct development, disposable test and production Supabase projects in `.builder/supabase.json`. Apply reviewed `app/supabase/*.sql` through your migration workflow, then acknowledge the exact hash reported by `/supabase status`. No remote production DDL is automatically applied. A test-only marker-bound RPC and host-only administrative key permit fixture cleanup; no service/secret key reaches generated app containers, browser bundles or agent tools.
+Configure distinct development, disposable test and production Supabase projects in Connections (or legacy `.builder/supabase.json`). Apply reviewed `app/supabase/*.sql` through your migration workflow, then acknowledge the exact hash reported by `/supabase status`. No remote production DDL is automatically applied. A test-only marker-bound RPC and host-only administrative key permit fixture cleanup; no service/secret key reaches generated app containers, browser bundles or agent tools.
 
-For Vercel, configure an existing project, host-side `VERCEL_TOKEN`, and `provider: "vercel"` in `.builder/deploy.json`. Stateless apps do not need Supabase; external services need their own production configuration. Supabase apps retain public production URL/key checks. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
+For Vercel, save an existing project and token in Connections, or use legacy host-side `VERCEL_TOKEN` and `provider: "vercel"` in `.builder/deploy.json`. Stateless apps do not need Supabase; external services need their own production configuration. Supabase apps retain public production URL/key checks. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
 
 See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account creation, Supabase Management OAuth and social-provider provisioning are deferred. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
 
@@ -203,7 +208,7 @@ After a crash, startup first stops project-labelled Docker containers, including
 
 Use `/cancel` or **Cancel active run** in the review page. Model work, rate-limit waits and local subprocesses receive cancellation, then project containers are stopped before the run is marked cancelled. Database and upload volumes are retained. `/exit` marks active work interrupted so it can resume after restart. Local development containers may need `/preview` to start again after cancellation.
 
-Successful verification freezes the exact checked source with its lockfile, approved-spec hash and schema hash. `/deploy` refuses changed source, changed requirements, incomplete verification, altered artifacts, local `.env` files or source symlinks. Deployment is an explicit terminal operation; feedback cannot invoke deployment commands.
+Successful verification freezes the exact checked source with its lockfile, approved-spec hash and schema hash. `/deploy` refuses changed source, changed requirements, incomplete verification, altered artifacts, local `.env` files or source symlinks. Deployment uses explicit UI/CLI actions or a confirmed agent tool; feedback cannot execute terminal deployment commands.
 
 The SSH target remains **unconfigured** until an operator supplies a Linux host. See [single-host deployment setup](src/deploy/README.md) for remote environment requirements. Configure `workspaces/<project>/.builder/deploy.json`:
 
@@ -268,6 +273,9 @@ Each Pi session starts with its role's working tools and `request_capabilities`.
 
 | Capability | Tools | Availability |
 |---|---|---|
+| `connections.inspect` | `connections_list`, `connections_validate`, `connections_schema` | All roles; verifier restricted to test validation/schema |
+| `deployment.inspect` | `deployment_status` | Planner/builder; configured target |
+| `deployment.manage` | `deployment_deploy`, `deployment_rollback` | Planner/builder build tasks; requested grant and explicit confirmation |
 | `repository.inspect` | `repo_search` | All roles; searches permitted source with file and result limits |
 | `web.fetch` | `web_fetch` | All roles; public HTTP(S) text, readable HTML, bounded downloads |
 | `web.search` | `web_search` | All roles; requires operator-configured `TAVILY_API_KEY` |

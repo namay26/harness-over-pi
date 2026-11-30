@@ -125,12 +125,13 @@ export function freezeVerifiedArtifact(
 }
 
 // Load a deployable artifact only if current requirements, source, and frozen bytes still match.
-export function loadVerifiedArtifact(projectDir: string, store: RunStore): DeployArtifact {
+export function loadVerifiedArtifact(projectDir: string, store: RunStore, options: { allowPlanning?: boolean } = {}): DeployArtifact {
   const artifact = store.getValue<DeployArtifact>(LATEST);
   if (!artifact) throw new Error("No verified deployment artifact is available. Finish a build and verification first.");
   const state = store.getValue<State>("state");
   const spec = store.getValue<Spec>("spec");
-  if (!state || state.stage !== "done" || !spec) throw new Error("Finish verification of the current application before deploying.");
+  const eligible = state?.stage === "done" || options.allowPlanning && ["spec", "approval"].includes(state?.stage ?? "");
+  if (!state || !eligible || !spec) throw new Error("Finish verification of the current application before deploying.");
   validateResults(spec, state.results);
   if (specHash(spec) !== artifact.specHash) throw new Error("Approved requirements changed after verification. Verify the app again.");
   validateTree(join(projectDir, "app"), true);

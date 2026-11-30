@@ -39,6 +39,7 @@ interface Options {
   authorize?: () => void;
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
   pollAttempts?: number;
+  token?: () => string | undefined;
 }
 
 interface Deployment {
@@ -97,7 +98,7 @@ async function json(response: Response): Promise<unknown> {
 }
 
 // Reject local runtime state and credentials before uploading frozen application files.
-function sourceFiles(artifact: DeployArtifact): Map<string, Buffer> {
+function sourceFiles(artifact: DeployArtifact, token?: string): Map<string, Buffer> {
   const visit = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isSymbolicLink() || (!entry.isFile() && !entry.isDirectory())) throw new Error("Vercel source must contain ordinary files only.");
@@ -112,7 +113,6 @@ function sourceFiles(artifact: DeployArtifact): Map<string, Buffer> {
   if (source.files.has("vercel.json")) throw new Error("Custom vercel.json overrides require separate review; this MVP uses harness-owned build settings.");
   const storage = source.files.get("src/lib/storage.ts")?.toString() ?? "";
   if (/node:fs|STORAGE_ROOT|createLocalStorage/.test(storage)) throw new Error("Vercel cannot persist local upload storage. Select Supabase storage first.");
-  const token = process.env.VERCEL_TOKEN;
   if (token && [...source.files.values()].some((body) => body.includes(Buffer.from(token)))) throw new Error("A host deployment credential was found in source. Remove it and verify again.");
   return source.files;
 }
@@ -138,7 +138,7 @@ export class VercelDeploymentManager {
     validateVercelConfig(config);
     if (this.options.storage === "local") throw new Error("Vercel cannot persist local upload storage. Configure external persistent storage first.");
     if (!/^[a-z0-9-]{8,64}$/.test(artifact.id) || !artifact.schemaHash || !artifact.specHash || !Number.isFinite(Date.parse(artifact.verifiedAt))) throw new Error("Invalid verified Vercel artifact.");
-    const files = sourceFiles(artifact);
+    const files = sourceFiles(artifact, this.options.token?.() ?? process.env.VERCEL_TOKEN);
     const current = this.options.journal.get(this.currentKey(config));
     if (current && current.schemaHash !== artifact.schemaHash && config.reviewedSchemaHash !== artifact.schemaHash) throw new Error("Database schema changes require an operator-reviewed migration before deployment; automatic schema changes are blocked.");
     let record = this.options.journal.get(this.key(artifact.id, config));
@@ -274,7 +274,7 @@ export class VercelDeploymentManager {
   private async api(config: VercelDeployConfig, path: string, method: "GET" | "POST", body?: unknown, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<unknown> {
     signal?.throwIfAborted();
     if (method === "POST") this.options.authorize?.();
-    const token = process.env.VERCEL_TOKEN?.trim();
+    const token = (this.options.token?.() ?? process.env.VERCEL_TOKEN)?.trim();
     if (!token) throw new Error("Vercel requires VERCEL_TOKEN in the host environment.");
     const url = new URL(path, "https://api.vercel.com");
     if (config.teamId) url.searchParams.set("teamId", config.teamId);

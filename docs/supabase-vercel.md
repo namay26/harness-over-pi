@@ -2,6 +2,21 @@
 
 This MVP connects existing projects. It does not create accounts/projects, automatically migrate existing users/data, or provision provider OAuth credentials. Ask the planner explicitly to use Supabase and approve its recommendation. Existing implementations are preserved when starter installation conflicts with an approved provider/auth/storage change; the builder can implement the migration code, while reviewed remote schema/data migration remains operator-managed. A new workspace remains the simplest way to test a different provider.
 
+## Connections panel
+
+Open the local workspace's **Connections** tab. Supply credentials directly in these forms, rather than chat or generated source.
+
+1. Save each Supabase environment's project URL and publishable/anon key. Only the disposable **test** target accepts an administrator key. All three distinct environments are required by the maintained managed workflow.
+2. Use **Test connection** to check access. After the build generates `app/supabase/*.sql`, show and review SQL, apply it manually in the indicated project's dashboard, then acknowledge it in Connections. The acknowledgement binds the current SQL hash and connection revision. Install the displayed test helper only on the disposable test target. The panel never executes remote SQL.
+3. Save the Vercel token, project ID, optional team ID and optional production URL. Test access, then complete the production settings below. Saving or testing does not deploy.
+4. After successful app verification, use Deploy or ask the agent to deploy. Agent mutations show a concrete confirmation before publishing. Status and compatible rollback use the same host service.
+
+Credentials persist in ignored repository `.harness/connections/` files outside the generated app and container mounts. Directories use mode 0700 and files 0600; this is private plaintext storage, not an encrypted vault or account OAuth. Fields clear after saving; metadata endpoints and tools never return raw keys. Public Supabase application keys intentionally reach runtime/browser configuration. Disconnect removes the local connection and suppresses legacy fallback, without deleting cloud resources or generated runtime files.
+
+Registered tools are `connections_list`, `connections_validate`, `connections_schema`, `deployment_status`, `deployment_deploy` and `deployment_rollback`. Inspection is read-only and schema visibility is limited to the public API role. Verifier access is test-only. There is no automatic project provisioning, migration execution or preview-only publish tool.
+
+Legacy file/environment configuration below remains available; it is not automatically imported into the panel. If a legacy provider is disconnected in Connections, explicitly save it again to reconnect.
+
 ## Configure Supabase
 
 Use three distinct hosted Supabase project origins for development, disposable verification, and production. Never designate a project with valuable data as the test project. Project branches with distinct origins can also provide isolation if your Supabase account supports them.
@@ -73,6 +88,6 @@ Vercel also accepts verified stateless or externally backed Next.js apps without
 
 ## Validation boundary
 
-515 tests and TypeScript checks pass. Generated auth/storage apps passed production Next.js builds and local Chromium auth-boundary checks. Temporary native PostgreSQL checks validated reset guards and two-user item/upload/storage RLS SQL using simulated request identities. Unit/integration checks also use isolated filesystem projects and fake Supabase/Vercel transports. No Supabase or Vercel credentials are inferred, and no live cloud provisioning or publishing occurs during implementation. A real account-backed test of signup, storage ownership, production promotion and rollback is still required.
+568 tests and TypeScript checks pass. Real Chromium checks cover the Connections forms, credential clearing, saved settings, SQL acknowledgement and declined/approved registered deployment operations against mocked cloud APIs. Generated auth/storage apps passed production Next.js builds and local Chromium auth-boundary checks. Temporary native PostgreSQL checks validated reset guards and two-user item/upload/storage RLS SQL using simulated request identities. Unit/integration checks also use isolated filesystem projects and fake Supabase/Vercel transports. No Supabase or Vercel credentials are inferred, and no live cloud provisioning or publishing occurs during implementation. A real account-backed test of signup, storage ownership, production promotion and rollback is still required.
 
 References: [Vercel function payload limits](https://vercel.com/docs/functions/limitations), [Supabase SSR](https://supabase.com/docs/guides/auth/server-side/nextjs), [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security), [Vercel deployment API](https://vercel.com/docs/rest-api/reference/endpoints/deployments/create-a-new-deployment).

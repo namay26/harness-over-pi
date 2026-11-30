@@ -11,7 +11,7 @@ const config: VercelDeployConfig = { provider: "vercel", projectId: "prj_demo", 
 afterEach(() => vi.unstubAllEnvs());
 
 // Model Vercel REST behavior without making requests or publishing a deployment.
-function setup(backend: "supabase" | "external" = "supabase") {
+function setup(backend: "supabase" | "external" = "supabase", localToken = false) {
   vi.stubEnv("VERCEL_TOKEN", TOKEN);
   const project = projectDir();
   const sourceDir = join(project, "frozen");
@@ -78,6 +78,7 @@ function setup(backend: "supabase" | "external" = "supabase") {
   });
   const authorize = vi.fn();
   const manager = new VercelDeploymentManager({ projectDir: project, backend, storage: "none", fetch, authorize,
+    token: localToken ? () => TOKEN : undefined,
     wait: async () => {}, pollAttempts: 1, journal: {
       get: (key) => records.has(key) ? structuredClone(records.get(key)) : undefined,
       put: (key, record) => { records.set(key, structuredClone(record)); },
@@ -88,6 +89,14 @@ function setup(backend: "supabase" | "external" = "supabase") {
 }
 
 describe("Vercel staged deployment", () => {
+  it("uses a host connection token without putting it in the process environment or release source", async () => {
+    const v = setup("external", true);
+    vi.stubEnv("VERCEL_TOKEN", "");
+    await expect(v.manager.deploy(v.artifact, config)).resolves.toMatchObject({ stage: "deployed" });
+    expect(process.env.VERCEL_TOKEN).toBe("");
+    expect(JSON.stringify([...v.records.values()])).not.toContain(TOKEN);
+    expect(JSON.stringify(v.creates()[0]![1]?.body)).not.toContain(TOKEN);
+  });
   it("deploys a verified stateless app without a Supabase dependency or credentials", async () => {
     const v = setup("external");
     writeFileSync(join(v.artifact.sourceDir, "package.json"), '{"name":"app","dependencies":{"next":"16.4.6"}}');

@@ -58,6 +58,7 @@ export class ProjectActivity implements ReviewStore {
   onCancel?: () => Promise<void>;
   onAnswer?: (id: string, text: string) => void;
   onAction?: (action: WorkspaceAction) => unknown;
+  onDeploymentState?: () => ReviewSnapshot["deployment"];
   readonly runs: RunStore;
 
   constructor(private dir: string, private persistence?: { store: RunStore; lease: () => Lease }) {
@@ -81,6 +82,7 @@ export class ProjectActivity implements ReviewStore {
     try {
       const config = readJson<{ provider?: string; productionUrl?: string; baseUrl?: string }>(join(this.dir, ".builder", "deploy.json"));
       if (config) deployment = { configured: true, provider: config.provider ?? "ssh", url: config.productionUrl ?? config.baseUrl };
+      if (this.onDeploymentState) deployment = this.onDeploymentState();
     } catch {}
     return structuredClone({ ...this.state, project: basename(this.dir), deployment,
       task: { stage: state.stage, route: state.task?.route, results: state.results, spec: state.stage === "approval" ? loadDraft(this.dir) : loadSpec(this.dir) },

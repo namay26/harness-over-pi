@@ -35,6 +35,14 @@ function setup() {
 }
 
 describe("verified deployment artifacts", () => {
+  it("allows unchanged verified source during planning only when explicitly requested", () => {
+    const p = setup(); p.freeze();
+    p.store.setValue("state", { ...p.state, stage: "spec" }, p.lease);
+    expect(() => loadVerifiedArtifact(p.dir, p.store)).toThrow("Finish verification");
+    expect(loadVerifiedArtifact(p.dir, p.store, { allowPlanning: true }).revision).toBe(p.revision);
+    writeFileSync(join(p.app, "src", "page.tsx"), "unverified change");
+    expect(() => loadVerifiedArtifact(p.dir, p.store, { allowPlanning: true })).toThrow("source changed");
+  });
   it.each(["prisma/schema.prisma", "migrations/001.sql", "custom/schema.sql"])("fingerprints custom schema definitions: %s", (name) => {
     const p = setup();
     const first = p.freeze();

@@ -20,6 +20,9 @@ export const CAPABILITIES: Record<string, Capability> = {
   "capabilities.request": capability("capabilities.request", "Request an eligible capability for this task", ALL, ["read"]),
   "references.inspect": capability("references.inspect", "Read imported project document context", ALL, ["read"]),
   "references.image": capability("references.image", "Inspect imported design images with an image-capable model", ALL, ["read"]),
+  "connections.inspect": capability("connections.inspect", "Inspect and validate saved project connection metadata without credentials", ALL, ["read", "external"], 40_000),
+  "deployment.inspect": capability("deployment.inspect", "Inspect the configured deployment journal and provider status", ["spec", "builder"], ["read", "external"], 120_000),
+  "deployment.manage": capability("deployment.manage", "Deploy verified source or roll back a release after explicit user confirmation", ["spec", "builder"], ["write", "external"], 1_800_000),
 };
 
 // Define the MVP capability table with explicit role and environment restrictions.
@@ -47,6 +50,8 @@ export function capabilityForTool(name: string, role: Role): Capability {
     browser_inspect: "browser.interact", browser_screenshot: "browser.interact",
     reference_list: "references.inspect", reference_search: "references.inspect", reference_read: "references.inspect",
     reference_image: "references.image",
+    connections_list: "connections.inspect", connections_validate: "connections.inspect", connections_schema: "connections.inspect",
+    deployment_status: "deployment.inspect", deployment_deploy: "deployment.manage", deployment_rollback: "deployment.manage",
   };
   const found = CAPABILITIES[ids[name] ?? ""];
   if (!found) throw new Error(`Tool has no capability policy: ${name}`);

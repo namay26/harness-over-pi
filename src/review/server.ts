@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ReferenceStore, ReferenceSummary } from "../references/store.ts";
 import type { ReviewStore, WorkspaceAction } from "./activity.ts";
 import { reviewPage } from "./page.ts";
+import { connectionEnvironment, type ProjectConnections } from "../connections/service.ts";
 
 interface Options {
   store: ReviewStore;
@@ -13,6 +14,8 @@ interface Options {
   references?: Pick<ReferenceStore, "list" | "import">;
   authorize?: () => void;
   onReferenceImported?: (reference: ReferenceSummary) => void;
+  connections?: ProjectConnections;
+  onConnectionChanged?: (provider: string) => void;
 }
 
 class HttpError extends Error {
@@ -70,7 +73,7 @@ async function screenshot(projectDir: string, name: string, res: ServerResponse)
 }
 
 // Start the local review UI and its feedback and event endpoints.
-export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported, authorize }: Options): Promise<{ url: string; close(): Promise<void> }> {
+export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported, authorize, connections, onConnectionChanged }: Options): Promise<{ url: string; close(): Promise<void> }> {
   const streams = new Set<ServerResponse>();
   let boundPort = port;
   const server = createServer((req, res) => {
@@ -91,6 +94,29 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         res.end(reviewPage);
       } else if (req.method === "GET" && url.pathname === "/api/state") {
         json(res, 200, store.snapshot());
+      } else if (req.method === "GET" && url.pathname === "/api/connections") {
+        if (!connections) throw new HttpError(503, "Connections are unavailable.");
+        json(res, 200, connections.list());
+      } else if (req.method === "GET" && url.pathname === "/api/connections/sql") {
+        if (!connections) throw new HttpError(503, "Connections are unavailable.");
+        json(res, 200, connections.schema(connectionEnvironment(url.searchParams.get("environment"))));
+      } else if (req.method === "POST" && url.pathname === "/connections") {
+        if (!connections) throw new HttpError(503, "Connections are unavailable.");
+        const value = await readJson(req, 16384) as Record<string, unknown>;
+        if (!value || !["supabase", "vercel"].includes(value.provider as string) || !["save", "validate", "remove", "acknowledge"].includes(value.action as string)) throw new HttpError(400, "Choose a connection provider and action.");
+        const provider = value.provider as "supabase" | "vercel";
+        const state = store.snapshot();
+        if (value.action !== "validate" && state.busy && !state.question) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
+        if (value.action === "save") connections.save(provider, value);
+        if (value.action === "remove") connections.remove(provider);
+        if (value.action === "acknowledge") {
+          if (provider !== "supabase") throw new HttpError(400, "Schema acknowledgement applies only to Supabase.");
+          connections.acknowledge(connectionEnvironment(value.environment), value.schemaHash, value.connectionRevision);
+        }
+        const result = value.action === "validate" ? await connections.validate(provider,
+          provider === "supabase" ? connectionEnvironment(value.environment) : undefined) : { saved: true };
+        if (value.action !== "validate") onConnectionChanged?.(provider);
+        json(res, 200, result);
       } else if (req.method === "GET" && url.pathname === "/api/references") {
         if (!references) throw new HttpError(503, "Reference imports are unavailable.");
         json(res, 200, { references: references.list() });

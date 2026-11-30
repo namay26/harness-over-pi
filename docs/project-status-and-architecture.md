@@ -1,12 +1,10 @@
 # Pi Harness Project Status and Architecture
 
-Updated 30 November 2026. Implementation baseline: `047fd57`.
+Updated 30 November 2026, including the Connections UI and host-tool MVP.
 
 The project is a local Lovable-style application builder controlled by a TypeScript harness over Pi. A user describes an app, reviews a plan, approves construction, watches a preview, and reviews browser verification results. The harness manages execution, permissions, recovery and deployment; the coding agents supply plans, application code and tests.
 
-The core build workflow is implemented. The largest remaining gap is the connection experience: Supabase and Vercel have implementation paths, but users still configure them through local files and provider dashboards. Deployment can already run through a host-side service from a UI button or CLI command. It is not yet an agent-callable capability, and database connection/provisioning tools are not yet a unified service.
-
-The next MVP should make **connect database → build → verify → deploy to Vercel** work through the browser while the local harness resolves privileged credentials.
+The core build workflow, Supabase/Vercel Connections panel and registered host tools are implemented. Users can save existing provider credentials locally, test access, review Supabase SQL and authorize deployment of a verified artifact. Live cloud validation, automated reviewed migrations and complete real-model build reliability remain unfinished.
 
 ## How close we are to Lovable
 
@@ -17,11 +15,11 @@ This comparison concerns Lovable's publicly documented workflow, not its private
 | Describe an app and discuss a plan | Browser chat, planner instructions, clarification questions and explicit approval are implemented and exercised with a real model. | Improve planning/build reliability on representative requests. |
 | Build and inspect changes | A builder edits application files and uses a Docker shell. The UI receives activity updates and an embedded development preview. | Complete repeatable real-model build and follow-up demonstrations. |
 | Verify functionality | An independent agent writes Playwright tests. The harness executes them and reviews test rewrites independently. | Reduce faulty test generation and repeated repair loops. |
-| Connect a backend | Managed local Postgres is available. Existing Supabase projects and custom runtime connection settings can be configured manually. | Add a Connections panel, connection validation, inspection and controlled migration tools. |
-| Publish an application | Vercel and SSH deployment adapters exist behind explicit UI/CLI actions. | Add guided setup, registered deployment tools, and live account-backed validation. |
+| Connect a backend | Managed local Postgres and the Supabase Connections panel are implemented; custom runtime settings remain file-based. | Add controlled migration tools and validate with real accounts. |
+| Publish an application | Vercel setup, shared UI/CLI host services and registered deployment tools are implemented. | Complete live account-backed validation. |
 | Operate the published app | Deployment journals, status checks and compatible rollback are implemented. | Exercise promotion/rollback with real accounts and provide clearer release status in the UI. |
 
-Lovable documents an authorized Supabase organization/project connection flow and reviewed database migrations executed from chat. Our Supabase path still requires manual project configuration and SQL application. [Lovable Supabase integration](https://docs.lovable.dev/integrations/supabase).
+Lovable documents an authorized Supabase organization/project connection flow and reviewed database migrations executed from chat. Our Supabase panel connects existing projects using manually supplied credentials; SQL application remains manual. [Lovable Supabase integration](https://docs.lovable.dev/integrations/supabase).
 
 Lovable's normal Publish flow uses Lovable hosting and supports chat-initiated publishing. Its external-hosting guide describes repository-based Vercel deployment separately. Vercel project IDs are therefore our chosen deployment interface, rather than a prerequisite for matching Lovable's normal Publish experience. [Lovable publishing](https://docs.lovable.dev/features/publish), [external hosting](https://docs.lovable.dev/tips-tricks/external-deployment-hosting).
 
@@ -60,7 +58,12 @@ flowchart TB
     CLI --> Actions
     Artifact --> Deploy[Host deployment adapters]
     Actions --> Deploy
-    Config[Host provider configuration and credentials] --> Deploy
+    UI --> Connections[Host connection service]
+    Policy --> Connections
+    Connections --> Private[(Private local connection files)]
+    Connections --> Deploy
+    Connections --> Supabase[Supabase read-only API]
+    Config[Legacy host configuration] --> Deploy
     Deploy --> Vercel[Vercel API]
     Deploy --> SSH[Configured SSH and Docker host]
     Deploy <--> Store
@@ -82,11 +85,11 @@ Backend runtime configuration is supplied separately to application containers. 
 | References | Import Markdown, text, text-based PDF, PNG, JPEG and WebP files. Image inspection depends on model support. |
 | Managed local database | Use the Docker Postgres database, Drizzle schema tooling, and a separate resettable test database. |
 | Existing database | Configure a custom or externally hosted database through runtime environment files. The harness no longer forces its Postgres URL or migrations onto that app. Custom database migration/reset adapters are not automatically provided. |
-| Supabase | Select existing development/test/production projects manually; use the maintained data, email/password auth and private-storage implementations. SQL changes require an acknowledged schema hash after operator application. |
+| Supabase | Save and test existing development/test/production projects in Connections; use the maintained data, email/password auth and private-storage implementations. SQL changes require an acknowledged schema hash after operator application. |
 | Auth and storage choices | Preserve explicitly requested providers. The builder may implement them beyond the starters; account setup and provider-specific verification still need to work. Public/shared versus private behavior follows the approved requirements. |
 | Verification | Execute real type/build checks and tagged browser tests, keep evidence, and independently review rewritten tests before accepting their passes. |
 | Recovery | Cancel, retain project files/data, resume saved stages, inspect runs and restore source checkpoints. A source checkpoint is not automatically a verified release. |
-| Deployment | Explicitly deploy a frozen verified artifact, inspect deployment status, or request compatible rollback through the UI/CLI after configuring a target. |
+| Deployment | Explicitly deploy a frozen verified artifact, inspect deployment status, or request compatible rollback through UI/CLI or an authorized agent tool after configuring a target. |
 | Adaptive orchestration | Route discussions, bounded visual changes and full features; select eligible capabilities and record outcomes. Learning is bounded routing preference evaluation, not fine-tuning or autonomous harness rewrites. |
 
 The managed SQL server is **PostgreSQL**. Microsoft SQL Server is not a maintained native adapter; it would require a custom implementation and runtime setup.
@@ -102,11 +105,13 @@ The managed SQL server is **PostgreSQL**. Microsoft SQL Server is not a maintain
 | Diagnostics | `preview_start`, `app_logs`, `page_snapshot` |
 | Managed Postgres inspection | `db_schema`, `db_query`, with read-only verifier access; these are not exposed as inspection of an unrelated custom backend |
 | References | `reference_list`, `reference_search`, `reference_read`, `reference_image` |
+| Connections | `connections_list`, `connections_validate`, `connections_schema` |
+| Deployment | `deployment_status`, `deployment_deploy`, `deployment_rollback` |
 | Control | `request_capabilities`, `submit_spec`, `reply_only`, `submit_test_review` |
 
 Tools are filtered by role, task, environment and prerequisites. Agents can request another eligible capability, but cannot grant themselves a new permission.
 
-**Deployment is currently a host service, not a tool in that table.** UI deployment actions and CLI `/deploy`, `/deploy-status` and `/rollback` invoke `VercelDeploymentManager` or `DeploymentManager`. A chat message saying “deploy this” does not yet have a dedicated registered deployment tool. Likewise, there is no registered “connect Supabase” tool or general local-database connection manager.
+Connection inspection tools return safe metadata and public-role schema information. Verifiers are restricted to test-environment validation/inspection. Deployment status is available to planner/builder roles; deployment mutations require an eligible capability and explicit confirmation of the destination and artifact. Discussion tasks and verifier roles cannot mutate deployments. Credentials are supplied through Connections, never tool arguments.
 
 ## Database and deployment behavior
 
@@ -118,13 +123,13 @@ Custom environment configuration lives in the project's `.builder/runtime/develo
 
 ### Supabase connection
 
-Current setup uses `.builder/supabase.json` with three distinct hosted project origins, publishable keys and reviewed schema hashes. The test project additionally needs the marker-bound reset helper and a host-only administrative credential reference. Application source contains generated SQL, which an operator applies before acknowledging its hash.
+Use Connections to save three distinct hosted project origins and public keys. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually to the indicated project, then acknowledge its exact source hash. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
 
-This is enough to configure an existing Supabase backend, but it is not yet the desired browser connection flow. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
+Saving and testing access does not establish schema readiness or provision a new project. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
 
 ### Vercel deployment
 
-Current setup uses a host-side `VERCEL_TOKEN` and project `.builder/deploy.json` containing the Vercel project ID, optional team ID and production URL. Supabase applications also require their production backend configuration. Vercel accepts stateless or externally backed Next.js applications; the local Docker database and persistent local upload directory cannot move into a Vercel function.
+Use Connections to save a token, Vercel project ID, optional team ID and production URL. Legacy host-side `VERCEL_TOKEN` and `.builder/deploy.json` remain supported. Supabase applications also require their production backend configuration. Vercel accepts stateless or externally backed Next.js applications; the local Docker database and persistent local upload directory cannot move into a Vercel function.
 
 The adapter uploads the exact frozen source, creates a staged production build, checks its unique URL and promotes the same deployment. It records remote identifiers for retry/status and supports compatible rollback. The Vercel project must be configured for this staging/promotion flow; IDs do not authorize deployment without a token.
 
@@ -132,76 +137,54 @@ The SSH adapter instead targets one configured Linux Docker host and can retain 
 
 ## Credential boundaries
 
-The proposed host-tool design fits the current architecture. Deployment/account credentials should be resolved by the harness, using connection references rather than raw secrets in model arguments.
+Host tools resolve provider credentials locally. Connection forms send credentials to the local harness; metadata responses, tools and activity events omit raw keys.
 
-| Credential | Current or intended handling |
+| Credential | Handling |
 |---|---|
 | Model-provider key | Host only; not forwarded to application containers. |
 | Vercel API token | Host deployment adapter only; not application source, model arguments or deployment journal. |
-| Supabase test administrator key | Host reset code only, referenced by environment variable name. |
+| Supabase test administrator key | Host reset code only, saved privately or referenced by a legacy environment variable name. |
 | Future Supabase account or migration credential | Host connection/migration service; not a builder shell credential. |
 | Application database credential | A limited application credential must reach the server runtime that connects to the database. Development runtime credentials can be accessible to the builder's container shell. |
 | Supabase publishable key | Public application configuration; it may be present in the browser. Administrative keys must not be substituted for it. |
 
-Today credentials are operator-managed files/environment variables. There is no browser secret-management panel, encrypted connection vault, or provider-account OAuth lifecycle. “Keep credentials in the harness” should mean keeping privileged control credentials out of agent code and prompts, while supplying the generated server only the application credentials it requires.
+New connections are stored in ignored repository `.harness/connections/` files keyed by project path, outside generated source and Docker mounts. Directories are mode 0700 and files 0600. Storage is local plaintext, not an encrypted vault. Credential fields clear after saving and do not repopulate. Public Supabase keys intentionally reach application runtime/browser configuration; privileged keys remain host-only. Disconnect removes local provider credentials and disables legacy fallback for that provider; it does not delete cloud resources or erase generated runtime configuration.
 
-## Next MVP implementation
+## Implemented MVP and remaining work
 
-Keep this scope to Supabase, Postgres connections and Vercel. Calendar, email, CRM connectors, voice and a connector marketplace remain deferred.
+The Connections panel saves, tests and disconnects existing Supabase/Vercel projects without JSON edits. Saving performs no provider mutation. Validation checks access; Supabase inspection reads only public-role schema metadata, not table rows. Existing legacy configuration is still supported but is not automatically imported into the panel.
 
-### Step 1 Connection setup and validation
+UI actions, CLI commands and registered deployment tools share one host service. Agent deployments require a concrete confirmation, unchanged verified source and unchanged destination credentials. An unchanged verified artifact can be deployed from planning; changed source or requirements still blocks deployment. The Vercel operation stages, checks and promotes in one workflow; no separate preview-only publishing tool is exposed.
 
-Add a Connections panel for an existing Supabase project, existing Postgres endpoint, and existing Vercel project. Accept project metadata and credentials through the local UI, validate them host-side and store secret references outside the application workspace. Return connection status and environment names, never secret values, to agents or API state snapshots. Manual tokens are sufficient for this MVP; account OAuth can follow.
+Remaining priorities:
 
-Acceptance: a user saves and tests a connection without editing JSON, sees useful missing-permission/configuration errors, and can disconnect or replace credentials. Development, verification and production targets remain explicit. Do not provision a paid project merely because the model requests one.
+1. Run a disposable real Supabase application through signup, ownership, uploads, Vercel promotion, a follow-up change and rollback. Current provider tests use mocked transport.
+2. Improve complete model-driven build/test reliability on representative requests, measuring repair rounds and manual interventions.
+3. Add reviewed migration execution bound to SQL hash and environment, then consider separate candidate deployment/promotion tools.
+4. Add provider-account OAuth and provisioning only when needed. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
 
-### Step 2 Host tools over the existing services
+The current Supabase workflow still requires all three distinct environments, a disposable test administrator key and manually installed test reset helper. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
 
-The following names are proposed contracts, not currently registered tools:
-
-| Proposed tool | Input and result |
-|---|---|
-| `connections.list` | Returns connected providers, project IDs, environment names and readiness metadata. |
-| `backend.validate_connection` | Takes a connection reference and environment; returns connectivity and prerequisite status. |
-| `backend.inspect_schema` | Reads schema through a restricted host adapter without exposing its credential. |
-| `backend.propose_migration` | Produces a reviewable SQL change, target and content hash; applies nothing. |
-| `backend.apply_migration` | Applies an authorized migration ID/hash to its bound environment and journals the result. |
-| `deploy.preview` | Deploys an explicitly requested verified artifact to a candidate URL through the existing Vercel adapter. |
-| `deploy.production` | Promotes the authorized, checked artifact; does not rebuild unrelated working source. |
-| `deploy.status` and `deploy.rollback` | Reuse the existing release journal and schema compatibility rules. |
-
-Extract the provider-action dispatch from `src/cli.ts` into a shared host service, then let UI actions, CLI commands and registered tools call the same implementation. The current Vercel operation stages and promotes in one workflow; split candidate creation/checking from promotion before exposing separate preview and production tools. Deployment tools must preserve the verified-artifact requirement. Apply capability-table permissions and bind mutations to the authorized project, environment and run.
-
-For database operations, add host adapters for existing Supabase/Postgres connections. Keep migration approval tied to the reviewed SQL hash and environment; do not hand a general administrative SQL password to the coding agent. Development automation can follow an explicit project policy; production migration remains a reviewed operation.
-
-Acceptance: a user can request a connection or deployment in chat, complete missing setup through the UI, approve the concrete operation where required, and receive a connection/deployment result without an agent seeing the control credential.
-
-### Step 3 Complete live validation and improve reliability
-
-Run a disposable real Supabase-backed app through signup, record ownership, uploads, deployment, a follow-up change and compatible rollback. Also test the managed local Postgres path and a stateless Vercel deployment. Confirm that verification does not reset development/production data and that credentials do not appear in agent transcripts or UI events.
-
-Measure completion rate, model requests, repair rounds and manual interventions on a small set of representative apps. Fix repeatable planning/test-generation failures before increasing agent count or expanding the connector list.
-
-Acceptance: the browser can complete **connect → plan → approve → build → verify → publish → update**, with recorded evidence for the result and understandable recovery when setup fails.
-
-## Proposed connection and tool architecture
+## Connection and tool architecture
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant UI as Connections and project UI
     participant H as Local harness
-    participant S as Local secret store
+    participant S as Private local files
     participant A as Coding agent
     participant G as Host tool service
     participant P as Supabase or Vercel
     U->>UI: Select project and supply credential
-    UI->>H: Save connection securely
+    UI->>H: Save connection on loopback
     H->>S: Store control credential
-    H->>P: Validate connection and permissions
+    U->>UI: Test saved connection
+    UI->>H: Request read-only validation
+    H->>P: Validate access
     H-->>UI: Ready or concrete setup error
     H-->>A: Connection reference and safe metadata
-    A->>G: Request operation with connection and artifact or migration ID
+    A->>G: Request deployment for verified artifact
     G->>H: Check role, run, environment and user authorization
     H-->>UI: Show operation for approval when required
     U->>UI: Authorize operation
@@ -217,11 +200,11 @@ sequenceDiagram
 
 ## Validation and remaining limits
 
-The latest code baseline passes **548 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **568 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
-The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation.
+The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
-Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, connection management, and deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
+Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, automatic migrations, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
 
 ## Code map
 
@@ -233,9 +216,10 @@ Other remaining limits are the configured Next.js/npm/Docker runtime, custom-bac
 | Backend setup | [advisory recommendations](../src/backend/recommend.ts), [starter preparation](../src/backend/recipes.ts), [Supabase configuration](../src/backend/supabase.ts) |
 | Containers and preview | [Docker adapter](../src/sandbox/docker.ts), [preview supervisor](../src/preview/supervisor.ts), [test runtime](../src/sandbox/testApp.ts) |
 | Verification and release source | [checks](../src/verify/basic.ts), [browser runner](../src/verify/runner.ts), [test rewrite review](../src/verify/stage.ts), [verified artifacts](../src/runs/artifacts.ts) |
+| Connections | [private store](../src/connections/store.ts), [host service](../src/connections/service.ts), [agent tools](../src/tools/connections.ts), [forms](../src/review/connections-page.ts) |
 | Provider deployment | [Vercel adapter](../src/deploy/vercel.ts), [SSH adapter](../src/deploy/manager.ts), [setup guide](supabase-vercel.md) |
 | Routing and learning | [routing policy](../src/orchestration/policy.ts), [learning modules](../src/learning) |
 
 ## Project explanation
 
-“We built a local application builder around Pi. A TypeScript controller turns a conversation into an approved specification, gives a coding agent controlled tools, shows a running preview, and asks an independent agent to write browser tests. The controller decides what passed and freezes the verified source for deployment. Database and deployment operations run through host services so privileged credentials can stay outside the agents. The next slice is to expose those services through connection setup and agent-callable tools for Supabase/Postgres and Vercel.”
+“We built a local application builder around Pi. A TypeScript controller turns a conversation into an approved specification, gives a coding agent controlled tools, shows a running preview, and asks an independent agent to write browser tests. The controller decides what passed and freezes the verified source for deployment. Database and deployment operations run through host services so privileged credentials can stay outside the agents. Connections and registered host tools now expose Supabase inspection and Vercel deployment; real account-backed validation and reviewed migration execution are next.”
