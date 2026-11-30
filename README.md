@@ -4,6 +4,8 @@ A local browser workspace with an optional CLI that builds full-stack web apps f
 
 You describe the app you want. It asks a few questions, agrees a list of deliverables with you, builds a Next.js and Postgres app, and runs it locally.
 
+See [current project status and architecture](docs/project-status-and-architecture.md) for the capability matrix, architecture diagrams, credential boundaries, Lovable workflow comparison and the remaining Supabase/Postgres/Vercel tool work.
+
 The project focuses on two problems:
 
 - **Intent:** working out what the user wants from what they typed.
@@ -26,14 +28,14 @@ TypeScript controls the stages and records the results. The agents only draft, b
 | Part | State |
 |---|---|
 | Spec, questions and approval | Working with a real model |
-| Build and fix rounds, basic checks, local preview | Working with a real model |
-| Browser verification | Working with a real model. A demo habit tracker passed all 5 deliverables |
+| Build and fix rounds, basic checks, local preview | Real model/Docker runs and direct browser checks exercised; the recent complete workspace demonstration remains incomplete |
+| Browser verification | Generated tests executed in Docker; recent agent-authored tests required repairs and did not complete full verification |
 | Building a new app from nothing | Confirmed once with a small notes app (3 of 3 deliverables). The run had to be resumed after a stalled model request, which is now timed out |
 | Follow-up changes to a built app | Implemented. Not yet run with a real model |
 | Durable runs and cancellation | SQLite persistence, fenced worker ownership, explicit resume and cancellation implemented |
 | Deployment to production | SSH/Docker and Vercel targets implemented and transport-tested; live hosting validation deferred |
 | Supabase backend | Maintained data/auth/private-storage recipe, isolated verification and reviewed SQL acknowledgements |
-| Live development preview and review page | Implemented; real-browser smoke checks passed, Docker orchestration tested with fakes |
+| Live development preview and review page | Real Docker preview displayed in the browser workspace; question/approval/activity flows smoke-tested |
 | Persistent builder/verifier browser tools | Implemented; interactions and origin restrictions smoke-tested in Chromium |
 | Backend recommendations and auth/upload recipes | Implemented; production build and auth/upload flows smoke-tested with native PostgreSQL and Chromium |
 | Outcome learning | Project-local measurements, evaluated visual-route preferences, version rollback and disabled recipe candidates |

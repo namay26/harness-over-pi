@@ -1,6 +1,8 @@
 # Adaptive Pi Harness: MVP Implementation Plan
 
-Status: approved by the user on 2026-11-29. Milestones 1–6 were reviewed; Milestone 7 is implemented and awaiting review.
+Status: the original milestones and subsequent browser, Supabase, Vercel and runtime extensions are implemented. Implementation does not imply completed live cloud validation. See [current project status and architecture](project-status-and-architecture.md) for the current behavior, validation evidence and next integration-tool scope.
+
+This plan retains the original milestone history. Later changes made recipes advisory and allowed custom backends/providers; historical recipe restrictions below are not the current feature policy. The next focused MVP is user-facing Supabase/Postgres connection setup and host tools over the existing Vercel deployment service.
 
 ## Objective
 
