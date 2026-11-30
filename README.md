@@ -234,7 +234,7 @@ Validation includes real Chromium imports of Markdown, a Chrome-generated text P
 
 ## Local Postgres recipes
 
-The spec shows a recommended backend, its reason, and assumptions before approval. This MVP provisions Postgres/Drizzle with optional email/password accounts and local uploads. Named unsupported databases, realtime subscriptions, background jobs, and external services are reported before building; correct the request to use a supported alternative. Existing saved specs remain readable.
+The spec shows a suggested starter, its reason, assumptions and implementation notes before approval. Recipes provide Postgres/Drizzle with optional email/password accounts and local uploads, or the Supabase starter. They are suggestions, not a feature allowlist. Other databases, realtime behavior, background jobs and external services can proceed to custom implementation without dropping the approved requirements. Missing service credentials, runtime configuration or schema setup must be reported explicitly; the recipe system does not provision those dependencies automatically. Existing saved specs remain readable.
 
 After approval, maintained files from `recipes/` are installed before the builder runs. Auth provides `/sign-up`, `/sign-in`, `/account`, and `/api/auth/*`; uploads provide `/uploads` and `/api/uploads`. The builder integrates these pages into the requested interface. First-install conflicts with existing files or dependencies stop with an explanation. Repeated installation preserves customized recipe files and application schema code. Recipes are additive; removing features does not automatically delete existing tables or user data.
 

@@ -53,7 +53,7 @@ export interface BackendRecommendation {
   authentication: "none" | "email-password";
   storage: "none" | "local" | "supabase";
   assumptions: string[];
-  unsupported: string[];
+  advisories: string[];
 }
 
 export type Status = "pass" | "fail" | "untested";

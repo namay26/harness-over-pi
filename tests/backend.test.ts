@@ -7,7 +7,7 @@ import { createProject } from "../src/sandbox/project.ts";
 import { handleMessage } from "../src/pipeline.ts";
 import { diffSpec, isUnchanged } from "../src/spec/diff.ts";
 import { fakeAgents, fakeChecks, fakeTests, fakeUI, projectDir } from "./fakes.ts";
-import { loadDraft, loadSpec, loadState } from "../src/state.ts";
+import { loadDraft, loadSpec, loadState, saveState, writeJson } from "../src/state.ts";
 import { spec } from "./helpers.ts";
 import type { BackendRequirements } from "../src/types.ts";
 
@@ -16,7 +16,7 @@ const requirements: BackendRequirements = { dataModel: "relational", transaction
 describe("backend recommendations", () => {
   it("recommends relational transactions for bookings and inventory", () => {
     for (const idea of ["booking system", "inventory orders"]) {
-      expect(recommendBackend(spec([], { idea }))).toMatchObject({ recipe: "postgres", unsupported: [], reason: expect.stringContaining("transactional") });
+      expect(recommendBackend(spec([], { idea }))).toMatchObject({ recipe: "postgres", advisories: [], reason: expect.stringContaining("transactional") });
     }
   });
 
@@ -36,14 +36,14 @@ describe("backend recommendations", () => {
     { ...requirements, backgroundJobs: true },
     { ...requirements, realtime: true },
     { ...requirements, services: ["Google Calendar"] },
-  ])("reports unsupported requirements instead of claiming they can be provisioned", (backendRequirements) => {
-    expect(recommendBackend(spec([], { backendRequirements })).unsupported.length).toBeGreaterThan(0);
+  ])("reports custom implementation needs without rejecting requirements", (backendRequirements) => {
+    expect(recommendBackend(spec([], { backendRequirements })).advisories.length).toBeGreaterThan(0);
   });
 
   it("does not trust model-supplied recommendations", () => {
     const original = spec([], { backendRequirements: { ...requirements, services: ["Stripe"] } });
-    const forged = { ...original, backend: { ...recommendBackend(original), unsupported: [] } };
-    expect(withBackend(forged).backend?.unsupported.join()).toContain("Stripe");
+    const forged = { ...original, backend: { ...recommendBackend(original), advisories: [] } };
+    expect(withBackend(forged).backend?.advisories.join()).toContain("Stripe");
   });
 
   it("treats backend-only changes as a real change", () => {
@@ -52,18 +52,18 @@ describe("backend recommendations", () => {
     expect(isUnchanged(diffSpec(first, next))).toBe(false);
   });
 
-  it("shows unsupported choices before approval and never invokes provisioning or builder", async () => {
+  it("shows advisory notes and builds approved requirements outside the recipes", async () => {
     const dir = projectDir();
     const fake = fakeAgents([spec([], { backendRequirements: { ...requirements, dataModel: "document" } })]);
     const { ui, said } = fakeUI();
     const prepare = vi.fn();
     await handleMessage({ dir, agents: fake.agents, ui, prepare, checks: fakeChecks().checks, tests: fakeTests() }, "Use a document database");
     expect(said.join()).toContain("NoSQL");
-    expect(fake.builds()).toBe(0);
-    expect(prepare).not.toHaveBeenCalled();
-    expect(loadSpec(dir)).toBeNull();
-    expect(loadState(dir).stage).toBe("approval");
-    expect(loadDraft(dir)?.backend?.unsupported.length).toBeGreaterThan(0);
+    expect(fake.builds()).toBe(1);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(loadSpec(dir)?.backendRequirements?.dataModel).toBe("document");
+    expect(loadState(dir).stage).toBe("done");
+    expect(loadDraft(dir)?.backend?.advisories.length).toBeGreaterThan(0);
   });
 
   it("installs recipes only after approval and before building", async () => {
@@ -134,9 +134,23 @@ describe("maintained backend recipes", () => {
     expect(existsSync(join(p.appDir, "src", "app", "uploads", "page.tsx"))).toBe(false);
   });
 
-  it("rejects unsupported backends before copying recipe files", async () => {
-    const p = createProject("unsupported", projectDir());
-    await expect(prepareBackend(p.dir, spec([], { backendRequirements: { ...requirements, database: "MongoDB" } })))
-      .rejects.toThrow("Unsupported backend");
+  it("leaves database-specific recipes to custom implementation for an explicitly named database", async () => {
+    const p = createProject("custom", projectDir());
+    const custom = spec([], { needsAccounts: true, backendRequirements: { ...requirements, database: "MongoDB", uploads: true } });
+    await expect(prepareBackend(p.dir, custom)).resolves.toBeUndefined();
+    expect(recommendBackend(custom)).toMatchObject({ authentication: "none", storage: "none" });
+    expect(existsSync(join(p.appDir, "src", "lib", "auth.ts"))).toBe(false);
+  });
+
+  it("resumes legacy saved specs whose recipe gaps previously blocked building", async () => {
+    const dir = projectDir();
+    const custom = spec([], { backendRequirements: { ...requirements, realtime: true, services: ["Stripe"] } });
+    const { advisories, ...backend } = recommendBackend(custom);
+    writeJson(join(dir, ".builder", "spec.json"), { ...custom, backend: { ...backend, unsupported: advisories } });
+    saveState(dir, { ...loadState(dir), stage: "build", specVersion: 1 });
+    const fake = fakeAgents([custom]);
+    await handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, tests: fakeTests(), checks: fakeChecks().checks }, "continue");
+    expect(fake.builds()).toBe(1);
+    expect(loadState(dir).stage).toBe("done");
   });
 });

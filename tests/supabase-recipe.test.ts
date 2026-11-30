@@ -31,15 +31,17 @@ function uploadModule(createClient: () => Promise<unknown>) {
 describe("maintained Supabase provider", () => {
   it("selects Supabase explicitly while preserving the Postgres default", () => {
     expect(recommendBackend(spec()).provider).toBe("postgres");
-    expect(recommendBackend(selected())).toMatchObject({ provider: "supabase", recipe: "supabase-auth", authentication: "email-password", unsupported: [] });
-    expect(recommendBackend(spec([], { idea: "A notes app using Supabase" }))).toMatchObject({ provider: "supabase", recipe: "supabase", unsupported: [] });
-    expect(recommendBackend(spec([], { backendRequirements: { ...requirements, services: ["Supabase"] } })).unsupported).toEqual([]);
+    expect(recommendBackend(selected())).toMatchObject({ provider: "supabase", recipe: "supabase-auth", authentication: "email-password", advisories: [] });
+    expect(recommendBackend(spec([], { idea: "A notes app using Supabase" }))).toMatchObject({ provider: "supabase", recipe: "supabase", advisories: [] });
+    expect(recommendBackend(spec([], { backendRequirements: { ...requirements, services: ["Supabase"] } })).advisories).toEqual([]);
   });
 
-  it("requires accounts for private Supabase uploads and keeps unrelated connectors unsupported", () => {
-    expect(recommendBackend(spec([], { backendRequirements: { ...requirements, uploads: true } })).unsupported.join()).toContain("require signed-in accounts");
-    expect(recommendBackend(selected(true))).toMatchObject({ recipe: "supabase-auth-storage", storage: "supabase", unsupported: [] });
-    expect(recommendBackend(spec([], { backendRequirements: { ...requirements, services: ["Stripe"] } })).unsupported.join()).toContain("Stripe");
+  it("keeps recipe gaps advisory and leaves shared uploads to custom implementation", () => {
+    const shared = recommendBackend(spec([], { backendRequirements: { ...requirements, uploads: true } }));
+    expect(shared.advisories.join()).toContain("assumes signed-in accounts");
+    expect(shared).toMatchObject({ recipe: "supabase", storage: "none" });
+    expect(recommendBackend(selected(true))).toMatchObject({ recipe: "supabase-auth-storage", storage: "supabase", advisories: [] });
+    expect(recommendBackend(spec([], { backendRequirements: { ...requirements, services: ["Stripe"] } })).advisories.join()).toContain("Stripe");
   });
 
   it("installs request-scoped auth clients and reviewed RLS SQL without app credentials", async () => {

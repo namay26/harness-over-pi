@@ -163,11 +163,6 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     }
     if (["yes", "y", ""].includes(answer.toLowerCase())) {
       recordFeedback(deps, "scopeApprovals");
-      if (spec.backend!.unsupported.length) {
-        recordFailure(deps, state, `Unsupported requirements: ${spec.backend!.unsupported.join("; ")}`, "build");
-        deps.ui.say("Cannot build these requirements with the available recipes. Correct the request or explicitly choose a supported alternative; nothing has been built.");
-        return;
-      }
       if (diff && isUnchanged(diff)) {
         const sources = (value: Spec) => JSON.stringify(value.deliverables.map((deliverable) => ({ id: deliverable.id, sources: deliverable.sources })));
         const sourcesChanged = previous && sources(previous) !== sources(spec);
@@ -206,7 +201,6 @@ async function build(deps: Deps, state: State): Promise<void> {
   if (!spec) throw new Error("There is no approved spec to build.");
   const sourceProblems = validateReferenceSources(spec, new ReferenceStore(deps.dir));
   if (sourceProblems.length) throw new Error(`Invalid reference sources: ${sourceProblems.join("; ")}`);
-  if (withBackend(spec).backend!.unsupported.length) throw new Error("The saved spec requires an unsupported backend. Correct the requirements before continuing.");
   if (state.round >= MAX_FIX_ROUNDS) state.round = 0; // the user asked to try again
 
   for (;;) {

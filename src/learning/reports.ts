@@ -46,7 +46,7 @@ function recommendation(pattern: string): string {
     provider: "Check model availability and request budgets before retrying this category.",
     "incorrect-test": "Review assertions and preserved browser evidence before changing the application.",
     application: "Add a regression case for the repeated defect before changing routing.",
-    unsupported: "Identify unsupported requirements during planning and report them before building.",
+    unsupported: "Identify concrete runtime or permission dependencies; preserve requested features and treat recipe gaps as implementation notes.",
     "user-correction": "Review requirement assumptions against user corrections before reusing this approach.",
     interrupted: "Inspect interruption and resume evidence before treating this route as reliable.",
   };

@@ -17,7 +17,6 @@ const digest = (body: string) => createHash("sha256").update(body).digest("hex")
 // Materialize selected recipes after approval without overwriting existing app customizations.
 export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   const backend = recommendBackend(spec);
-  if (backend.unsupported.length) throw new Error(`Unsupported backend requirements:\n${backend.unsupported.join("\n")}`);
   if (backend.provider === "supabase") return prepareSupabaseRecipe(dir, spec);
   ensureBackendRuntime(dir);
   const selected = [

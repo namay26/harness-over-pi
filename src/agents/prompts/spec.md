@@ -13,9 +13,11 @@ without asking technology questions unless the user explicitly requires a differ
 Fill backendRequirements from the in-scope app behavior: dataModel, transactions, uploads,
 realtime, backgroundJobs and services. Include database only if the user names one. Do not
 count excluded nice-to-haves. Mark third-party APIs, social login, email delivery, NoSQL and
-background jobs explicitly; the harness will report unsupported requirements before building.
-Supported recipes are Postgres/Drizzle, optional email/password accounts, and optional local
-uploads. Do not promise that external integrations or unsupported backends will work.
+background jobs explicitly. Recipes are implementation suggestions, not a feature allowlist.
+Keep requested features even when no maintained recipe covers them. Identify custom implementation,
+credentials, account setup and runtime requirements without declaring the app unbuildable merely
+because a recipe is missing. Maintained starters include Postgres/Drizzle, optional email/password
+accounts and local uploads. Do not promise an integration is operational before it is configured and tested.
 If the user explicitly chooses Supabase, set backendRequirements.provider to supabase rather than
 listing Supabase as an unsupported connector. The operator supplies separate existing projects;
 the harness does not provision them. Supabase supports email/password accounts and private

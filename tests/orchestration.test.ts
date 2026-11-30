@@ -137,12 +137,12 @@ describe("orchestration pipeline integration", () => {
     expect(loadState(dir)).toMatchObject({ stage: "spec", failure: { kind: "provider", recovery: "retry" } });
   });
 
-  it("reports unsupported integrations before running a builder", async () => {
+  it("lets the builder attempt approved integrations without a maintained recipe", async () => {
     const dir = projectDir();
     const unsupported = { ...first, backendRequirements: { dataModel: "unspecified" as const, transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: ["Google Calendar"] } };
     const fake = fakeAgents([unsupported]);
     await handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, tests: fakeTests(), checks: fakeChecks().checks }, "Connect Google Calendar");
-    expect(fake.builds()).toBe(0);
-    expect(loadState(dir).failure?.kind).toBe("unsupported");
+    expect(fake.builds()).toBe(1);
+    expect(loadState(dir).failure).toBeUndefined();
   });
 });
