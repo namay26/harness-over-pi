@@ -24,6 +24,7 @@ export interface Deps {
   selectTask?: (task: TaskDecision) => TaskDecision;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   prepare?: (dir: string, spec: Spec) => Promise<void>;
+  prepareEnvironment?: (environment: "development" | "test") => Promise<void>;
   onVerified?: (spec: Spec, results: Result[], revision: string) => Promise<void>;
   tests: {
     missing(dir: string, spec: Spec): string[];
@@ -285,6 +286,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
   if (state.task?.route === "small-change") route(deps, state, assessChanges(state.task, sourceBaseline(deps.dir)));
   deps.ui.say(state.task?.checks === "visual" ? "Running visual-change checks: types, build, preview, then full browser regression."
     : "Running checks: install, database, types, build, preview.");
+  await runStep(deps.dir, `environment:development:${state.specVersion}:${state.round}`, async () => deps.prepareEnvironment?.("development"));
   const checked = await runStep(deps.dir, `checks:${state.specVersion}:${state.round}`, () => deps.checks(deps.dir, state.task?.checks === "visual" ? "visual" : "full"));
   if (!checked.ok) {
     enter(deps, state, "checks");
@@ -292,6 +294,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
     return `${checked.step} failed:\n${checked.output}`;
   }
 
+  await runStep(deps.dir, `environment:test:${state.specVersion}:${state.round}`, async () => deps.prepareEnvironment?.("test"));
   enter(deps, state, "verify");
   const candidateRevision = deps.onVerified ? checked.revision ?? captureSource(join(deps.dir, "app")).revision : "";
   state.results = await runStep(deps.dir, `verify:${state.specVersion}:${state.round}`, () => verifyDeliverables(deps, spec));

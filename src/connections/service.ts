@@ -231,6 +231,17 @@ export class ProjectConnections {
     this.secrets.write(saved);
   }
 
+  // Prepare a Supabase build/test target through the same exact-SQL approval path as agent tools.
+  async prepareEnvironment(environment: "development" | "test", signal?: AbortSignal): Promise<void> {
+    if (!usesSupabase(this.o.projectDir)) return;
+    this.o.authorize();
+    const target = readSupabaseConfig(this.o.projectDir, this.secrets)[environment];
+    if (target.schemaHash === supabaseSchemaHash(this.o.projectDir)) return;
+    const result = await this.applyMigration(environment, signal);
+    if ("cancelled" in result && result.cancelled) throw new Error(`Supabase ${environment} requires migration approval. Approval was declined; continue when ready to review it again.`);
+    requireSupabase(this.o.projectDir, environment, this.secrets);
+  }
+
   // Apply only reviewed SQL to the explicitly selected saved Supabase target.
   applyMigration(environment: TargetEnvironment, signal?: AbortSignal) {
     return this.migrations.apply(connectionEnvironment(environment), signal);

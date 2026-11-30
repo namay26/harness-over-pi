@@ -203,6 +203,7 @@ try {
       const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
       await handleMessage({
         dir, agents, ui, tests, prepare: (dir, spec) => prepareBackend(dir, spec, (note) => ui.say(note)), selectTask: (task) => learning.select(task),
+        prepareEnvironment: (environment) => connections.prepareEnvironment(environment, context.signal),
         checks: async (project, mode) => {
           await preview.refresh().catch(() => {});
           const checked = await runBasicChecks(project, undefined, undefined, { mode });

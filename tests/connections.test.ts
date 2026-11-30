@@ -150,6 +150,33 @@ describe("local project connections", () => {
     expect(p.request.mock.calls[0]![1]?.headers).toMatchObject({ apikey: "sb_secret_disposable_test" });
   });
 
+  it("prepares missing test SQL through explicit approval and skips an already-ready development target", async () => {
+    const p = setup(); p.saveSupabase();
+    p.runs.setValue("spec", spec([], { backendRequirements: { provider: "supabase", dataModel: "relational", transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: [] } }), p.lease);
+    const development = p.service.schema("development");
+    p.service.acknowledge("development", development.schemaHash, development.connectionRevision);
+    await p.service.prepareEnvironment("development");
+    expect(p.confirm).not.toHaveBeenCalled();
+    p.service.save("supabase", { environment: "test", url: "https://test-test.supabase.co", managementToken: "sbp_test_preflight" });
+    await p.service.prepareEnvironment("test");
+    expect(p.confirm).toHaveBeenCalledOnce();
+    expect(p.request.mock.calls[0]![0]).toBe("https://api.supabase.com/v1/projects/test-test/database/migrations");
+    expect(p.service.list().supabase.environments.find(e => e.environment === "test")!.schemaApplied).toBe(true);
+  });
+
+  it("does not prepare test schema when approval is declined and ignores non-Supabase apps", async () => {
+    const p = setup();
+    await p.service.prepareEnvironment("test");
+    expect(p.request).not.toHaveBeenCalled();
+    p.saveSupabase();
+    p.runs.setValue("spec", spec([], { backendRequirements: { provider: "supabase", dataModel: "relational", transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: [] } }), p.lease);
+    p.service.save("supabase", { environment: "test", url: "https://test-test.supabase.co", managementToken: "sbp_test_preflight" });
+    p.confirm.mockResolvedValueOnce(false);
+    await expect(p.service.prepareEnvironment("test")).rejects.toThrow("Approval was declined");
+    expect(p.request).not.toHaveBeenCalled();
+    expect(p.service.list().supabase.environments.find(e => e.environment === "test")!.schemaApplied).toBe(false);
+  });
+
   it("disconnects without deleting project files and does not silently fall back to legacy credentials", () => {
     const p = setup(); p.saveVercel(); p.saveSupabase();
     writeFileSync(join(p.dir, ".builder", "deploy.json"), '{"provider":"vercel","projectId":"prj_legacy"}');
