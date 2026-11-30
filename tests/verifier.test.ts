@@ -7,7 +7,7 @@ import { Budget } from "../src/budget.ts";
 import { projectDir } from "./fakes.ts";
 import { spec } from "./helpers.ts";
 
-function verifierWith(onRun: (dir: string, call: number) => void) {
+function verifierWith(onRun: (dir: string, call: number) => void, notes = "the app is wrong") {
   const dir = projectDir();
   mkdirSync(join(dir, "app", "src"), { recursive: true });
   mkdirSync(join(dir, "e2e", "tests"), { recursive: true });
@@ -21,7 +21,7 @@ function verifierWith(onRun: (dir: string, call: number) => void) {
     createSession: async (o) => {
       options = o;
       return {
-        sessionFile: undefined, dispose() {}, lastText: () => "the app is wrong",
+        sessionFile: undefined, dispose() {}, lastText: () => notes,
         async run(prompt) { prompts.push(prompt); onRun(dir, prompts.length); },
       };
     },
@@ -87,6 +87,11 @@ describe("verifier agent", () => {
     const edited = verifierWith((dir) => write(dir, "fixed"));
     await expect(edited.agents.triage({ spec: spec(), failures })).resolves.toMatchObject({ testsChanged: true });
     expect(readFileSync(join(edited.dir, ".builder", "triage.log"), "utf8")).toContain("the app is wrong");
+  });
+  it("does not send unexplained verifier exhaustion back to the builder", async () => {
+    const v = verifierWith(() => {}, "");
+    await expect(v.agents.triage({ spec: spec(), failures: [{ id: "D1", status: "fail", evidence: "timeout" }] }))
+      .rejects.toThrow("without a diagnosis or test correction");
   });
 });
 

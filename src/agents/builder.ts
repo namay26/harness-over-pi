@@ -12,6 +12,7 @@ import { createRoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks } from "./shared.ts";
 import type { Agents } from "./types.ts";
 import { ReferenceStore, referenceContext } from "../references/store.ts";
+import { ensureTestPackages } from "../verify/runner.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/builder.md", import.meta.url), "utf8");
 const DEFAULT_TIMEOUT_S = 300;
@@ -54,11 +55,12 @@ export function createBuilderAgent(o: {
   return async ({ spec, failure, changes }) => {
     const up = await exec(o.projectDir, ["up", "-d", "--wait", "shell"], { timeoutMs: 600_000 });
     if (up.code !== 0) throw new Error(`Could not start the sandbox:\n${up.output.slice(-2000)}`);
+    await ensureTestPackages(o.projectDir, exec);
 
     const bash = createBashToolDefinition(appDir, {
       operations: containerBash(o.projectDir, exec), exposeSessionEnvironment: false,
     });
-    const appLogs = appLogsTool(o.projectDir, exec);
+    const appLogs = appLogsTool(o.projectDir, exec, "web-dev");
     const browser = createBrowserTools({
       projectDir: o.projectDir, role: "builder", exec,
       revision: () => o.preview?.revision() ?? appHash(),

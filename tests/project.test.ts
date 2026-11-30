@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dockerEnv } from "../src/sandbox/docker.ts";
 import { createProject } from "../src/sandbox/project.ts";
@@ -46,7 +46,7 @@ describe("createProject", () => {
 describe("dockerEnv", () => {
   it("does not hand the model key to docker", () => {
     const env = dockerEnv({ PATH: "/bin", OPENROUTER_API_KEY: "secret" });
-    expect(env.PATH).toBe("/bin");
+    expect(env.PATH?.split(delimiter)[0]).toBe("/bin");
     expect(JSON.stringify(env)).not.toContain("secret");
   });
 });

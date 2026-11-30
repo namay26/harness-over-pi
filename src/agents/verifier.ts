@@ -141,6 +141,8 @@ export function createVerifierAgent(o: {
       const tests = listFiles(testsDir).map((file) => relative(projectDir, file));
       await session.run([
         "These results did not pass. Decide whether the app or the test is wrong.",
+        "Inspect the failed test and error first. Correct missing navigation or invalid selectors before optional browser exploration.",
+        "Preserve the approved behavior and existing assertions. Do not change a valid expectation to match broken app behavior.",
         failures.map((f) => `${f.id} (${f.status}): ${f.evidence}`).join("\n\n"),
         describeSpec(spec),
         `Your tests:\n${fileBlocks(projectDir, tests)}`,
@@ -151,6 +153,7 @@ export function createVerifierAgent(o: {
       mkdirSync(join(projectDir, ".builder"), { recursive: true });
       appendFileSync(join(projectDir, ".builder", "triage.log"),
         `${new Date().toISOString()} testsChanged=${testsChanged}\n${notes}\n\n`);
+      if (!testsChanged && !notes) throw new Error("Model triage stopped without a diagnosis or test correction; resume verification before repairing the app.");
       return { testsChanged, notes };
     }),
   };

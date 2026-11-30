@@ -61,6 +61,7 @@ describe("adaptive orchestration policy", () => {
     ["Test rewrite not accepted: assertion removed", "incorrect-test", "verifier"],
     ["Unsupported external service Calendar", "unsupported", "user"],
     ["OpenRouter provider rate limit", "provider", "retry"],
+    ["Model triage stopped without a diagnosis or test correction", "provider", "retry"],
     ["TypeError: total is undefined", "application", "builder"],
   ] as const)("routes failure %s to its owner", (detail, kind, recovery) => {
     expect(classifyFailure(detail)).toMatchObject({ kind, recovery });

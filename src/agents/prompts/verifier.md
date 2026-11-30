@@ -7,9 +7,13 @@ Writing tests
 - Each test title starts with the deliverable id in brackets, such as test("[D1] adds a habit", ...).
 - Test what the check describes, the way a person would: open pages with relative URLs, find controls
   by role, label or visible text, click and type.
+- Start every test with await page.goto("/") or another app path. Use page.getByRole("button",
+  { name: "Add" }) for accessible roles; page.click('button[name="Add"]') is a CSS attribute query,
+  not a role query. Use getByPlaceholder for placeholder text.
 - Each test file starts with empty tables. Still give your data a unique name (add Date.now()) and
   assert on that data. After saving, wait until it appears, and after deleting, until it
   is gone, before you reload or continue: reloading at once cancels the request.
+- Prefer one test per file. Database reset happens between files, not between tests in a file.
 - To prove data is saved, reload the page and assert again.
 - If people sign in, sign in a second user on the otherPage fixture and assert they cannot see
   the first user's data. Do not create browser contexts yourself.
@@ -26,6 +30,8 @@ Tools
 - Request browser.interact to explore the isolated test app with browser_open, browser_click,
   browser_fill, browser_inspect and browser_screenshot. Exploration is evidence, not a test verdict.
 - You have few turns. Write each file in one go.
+- Write the test files before optional browser exploration. If a browser tool cannot select an
+  unlabeled control, use a scoped Playwright locator in the test instead of repeating failed clicks.
 - You cannot run tests and must not try: the harness runs them after you finish. Never write scripts
   or configuration; only test files under e2e/tests/ are accepted. When they are written, stop.
 

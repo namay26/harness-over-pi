@@ -12,7 +12,7 @@ Where things are
 - bash runs in a Linux container, already in the app folder.
 - The harness owns the live development preview. Request preview.manage and browser.interact
   when you need to inspect it. Call preview_start before browser_open; use browser screenshots,
-  interactions and diagnostics to investigate UI problems. app_logs shows the production preview log.
+  interactions and diagnostics to investigate UI problems. app_logs shows the live development preview log.
 
 Stack (already set up, do not recreate it)
 - Next.js 16 App Router in src/app, TypeScript, Tailwind 4.
@@ -21,6 +21,9 @@ Stack (already set up, do not recreate it)
   It exits 0 even when it fails: success prints "Changes applied" or "No changes detected".
 - Use server components to read and server actions to write. A page that reads the database needs
   export const dynamic = "force-dynamic". In Next.js 16, params and searchParams are promises.
+- A checkbox does not submit a form by itself. Use a labeled submit button for a server-only toggle,
+  or a client component with an onChange handler for a checkbox. Pass imported server actions directly
+  or bind their arguments; plain inline arrow functions are not server actions.
 
 Rules
 - Build every deliverable so a person can do its check in the browser. Build nothing under

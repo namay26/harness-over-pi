@@ -13,7 +13,7 @@ export function classifyFailure(detail: string, stage: "build" | "checks" | "ver
   if (/unsupported requirements|unsupported.*(?:backend|integration|service)|not supported by (?:the|this)|Cannot build these requirements|operator-reviewed migration/i.test(detail)) {
     return { kind: "unsupported", recovery: "user", reason: "Correct or explicitly reduce unsupported requirements before continuing." };
   }
-  if (/BudgetExhausted|request limit|rate.?limit|provider|openrouter|builder finished without changing|model.*(?:unavailable|stalled|without changing|without calling|invalid|request failed|not registered)|\b(?:429|502|503)\b.*(?:model|API)/i.test(detail)) {
+  if (/BudgetExhausted|request limit|rate.?limit|provider|openrouter|builder finished without changing|model.*(?:unavailable|stalled|without a diagnosis|without changing|without calling|invalid|request failed|not registered)|\b(?:429|502|503)\b.*(?:model|API)/i.test(detail)) {
     return { kind: "provider", recovery: "retry", reason: "Model/provider work stopped; existing bounded fallback applies, then explicit resume is required." };
   }
   if (/cannot connect to the docker|docker.*(?:not found|ENOENT|daemon|permission denied)|spawn docker|Could not start the sandbox|Could not install the test packages|EAI_AGAIN|ENOTFOUND|ENETUNREACH|ECONNREFUSED|ETIMEDOUT|no space left on device|port is already allocated|address already in use|network.*(?:unavailable|timed out)|tests did not produce a report/i.test(detail)) {

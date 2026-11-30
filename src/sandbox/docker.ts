@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import { usesSupabase } from "../backend/supabase.ts";
 import { spawn } from "node:child_process";
-import { basename } from "node:path";
 import { assertExecution, executionFor, delay } from "../runs/context.ts";
 
 const PASSED_THROUGH = ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "WEB_PORT", "DEV_PORT"];
@@ -14,6 +13,10 @@ export function dockerEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Proce
     HOST_GID: String(process.getgid?.() ?? 1000),
   };
   for (const key of PASSED_THROUGH) if (source[key]) env[key] = source[key];
+  const desktopBin = "/Applications/Docker.app/Contents/Resources/bin";
+  if (process.platform === "darwin" && existsSync(join(desktopBin, "docker")) && !env.PATH?.split(delimiter).includes(desktopBin)) {
+    env.PATH = [env.PATH, desktopBin].filter(Boolean).join(delimiter);
+  }
   return env;
 }
 
