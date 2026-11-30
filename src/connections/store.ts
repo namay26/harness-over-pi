@@ -8,7 +8,7 @@ export type TargetEnvironment = "development" | "test" | "production";
 export const ENVIRONMENTS: TargetEnvironment[] = ["development", "test", "production"];
 export const TEST_SECRET_REF = "HARNESS_CONNECTION_SUPABASE_TEST";
 export interface SupabaseConnection {
-  targets: Partial<Record<TargetEnvironment, { url: string; publishableKey: string; schemaHash: string }>>;
+  targets: Partial<Record<TargetEnvironment, { url: string; publishableKey: string; schemaHash: string; managementToken?: string }>>;
   testAdminKey?: string;
   resetNonce: string;
 }

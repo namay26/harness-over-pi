@@ -1,9 +1,11 @@
+import type { SqlReview } from "../connections/migrations.ts";
 import { randomUUID } from "node:crypto";
 
 export interface Interaction {
   id: string;
   text: string;
   fallback?: string;
+  review?: SqlReview;
   kind: "question" | "approval" | "confirmation";
 }
 
@@ -28,10 +30,14 @@ export class InteractionBroker {
     if (!input.text.trim()) throw new Error("Interaction question must not be blank.");
     if (input.fallback !== undefined) this.validateText(input.fallback);
     if (!["question", "approval", "confirmation"].includes(input.kind)) throw new Error("Invalid interaction kind.");
+    if (input.review && (typeof input.review.sql !== "string" || Buffer.byteLength(input.review.sql) > 300000
+      || !/^[a-f0-9]{64}$/.test(input.review.hash) || !["development", "test", "production"].includes(input.review.environment)
+      || typeof input.review.target !== "string" || input.review.target.length > 2048)) throw new Error("Invalid SQL review payload.");
     input.signal?.throwIfAborted();
     return new Promise<string>((resolve, reject) => {
       const interaction: Interaction = {
         id: randomUUID(), text: input.text, kind: input.kind,
+        ...(input.review ? { review: { ...input.review } } : {}),
         ...(input.fallback === undefined ? {} : { fallback: input.fallback }),
       };
       const aborted = () => {
@@ -47,7 +53,7 @@ export class InteractionBroker {
 
   // Return an independent copy so observers cannot mutate a pending approval.
   snapshot(): Interaction | undefined {
-    return this.pending ? { ...this.pending.interaction } : undefined;
+    return this.pending ? structuredClone(this.pending.interaction) : undefined;
   }
 
   // Settle only the exact interaction the user viewed.

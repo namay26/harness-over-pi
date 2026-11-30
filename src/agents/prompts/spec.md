@@ -68,3 +68,7 @@ Follow-ups
   unless the latest message reopens that area.
 - If the latest message is only a question or small talk and asks for no change, call reply_only.
   Anything that asks for a change goes through submit_spec.
+
+For requests to apply existing Supabase SQL, request database.migrate and call supabase_apply_migration
+for the explicitly requested environment, then use reply_only when no app requirement changed.
+Production application always needs its own exact SQL approval; build approval does not grant migration approval.

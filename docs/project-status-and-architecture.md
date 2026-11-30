@@ -4,7 +4,7 @@ Updated 30 November 2026, including the Connections UI and host-tool MVP.
 
 The project is a local Lovable-style application builder controlled by a TypeScript harness over Pi. A user describes an app, reviews a plan, approves construction, watches a preview, and reviews browser verification results. The harness manages execution, permissions, recovery and deployment; the coding agents supply plans, application code and tests.
 
-The core build workflow, Supabase/Vercel Connections panel and registered host tools are implemented. Users can save existing provider credentials locally, test access, review Supabase SQL and authorize deployment of a verified artifact. Live cloud validation, automated reviewed migrations and complete real-model build reliability remain unfinished.
+The core build workflow, Supabase/Vercel Connections panel and registered host tools are implemented. Users can save existing provider credentials locally, test access, review Supabase SQL and authorize deployment of a verified artifact. Reviewed Supabase migrations now run through a host tool after exact SQL/target approval. Live cloud validation and complete real-model build reliability remain unfinished.
 
 ## How close we are to Lovable
 
@@ -15,11 +15,11 @@ This comparison concerns Lovable's publicly documented workflow, not its private
 | Describe an app and discuss a plan | Browser chat, planner instructions, clarification questions and explicit approval are implemented and exercised with a real model. | Improve planning/build reliability on representative requests. |
 | Build and inspect changes | A builder edits application files and uses a Docker shell. The UI receives activity updates and an embedded development preview. | Complete repeatable real-model build and follow-up demonstrations. |
 | Verify functionality | An independent agent writes Playwright tests. The harness executes them and reviews test rewrites independently. | Reduce faulty test generation and repeated repair loops. |
-| Connect a backend | Managed local Postgres and the Supabase Connections panel are implemented; custom runtime settings remain file-based. | Add controlled migration tools and validate with real accounts. |
+| Connect a backend | Managed local Postgres and the Supabase Connections panel are implemented; custom runtime settings remain file-based. | Validate migrations and application behavior with real accounts. |
 | Publish an application | Vercel setup, shared UI/CLI host services and registered deployment tools are implemented. | Complete live account-backed validation. |
 | Operate the published app | Deployment journals, status checks and compatible rollback are implemented. | Exercise promotion/rollback with real accounts and provide clearer release status in the UI. |
 
-Lovable documents an authorized Supabase organization/project connection flow and reviewed database migrations executed from chat. Our Supabase panel connects existing projects using manually supplied credentials; SQL application remains manual. [Lovable Supabase integration](https://docs.lovable.dev/integrations/supabase).
+Lovable documents an authorized Supabase organization/project connection flow and reviewed database migrations executed from chat. Our Supabase panel connects existing projects using manually supplied credentials; SQL application can use our reviewed host migration tool. [Lovable Supabase integration](https://docs.lovable.dev/integrations/supabase).
 
 Lovable's normal Publish flow uses Lovable hosting and supports chat-initiated publishing. Its external-hosting guide describes repository-based Vercel deployment separately. Vercel project IDs are therefore our chosen deployment interface, rather than a prerequisite for matching Lovable's normal Publish experience. [Lovable publishing](https://docs.lovable.dev/features/publish), [external hosting](https://docs.lovable.dev/tips-tricks/external-deployment-hosting).
 
@@ -73,7 +73,7 @@ Pi sessions run in the harness process. Shell commands and application browsers 
 
 Generated application databases are separate from the harness SQLite database. SQLite stores requests, specifications, execution steps, leases, events, outcomes and deployment journals. It does not replace the application's database.
 
-Backend runtime configuration is supplied separately to application containers. Supabase setup prepares request-scoped clients, environment configuration and reviewed SQL; the current path does not call the Supabase Management API to create projects or apply migrations.
+Backend runtime configuration is supplied separately to application containers. Supabase setup prepares request-scoped clients, environment configuration and reviewed SQL; the host migration tool calls the Supabase Management API after user approval. Project creation remains outside this path.
 
 ## What a user can do today
 
@@ -85,7 +85,7 @@ Backend runtime configuration is supplied separately to application containers. 
 | References | Import Markdown, text, text-based PDF, PNG, JPEG and WebP files. Image inspection depends on model support. |
 | Managed local database | Use the Docker Postgres database, Drizzle schema tooling, and a separate resettable test database. |
 | Existing database | Configure a custom or externally hosted database through runtime environment files. The harness no longer forces its Postgres URL or migrations onto that app. Custom database migration/reset adapters are not automatically provided. |
-| Supabase | Save and test existing development/test/production projects in Connections; use the maintained data, email/password auth and private-storage implementations. SQL changes require an acknowledged schema hash after operator application. |
+| Supabase | Save and test existing development/test/production projects in Connections; use the maintained data, email/password auth and private-storage implementations. SQL changes require review and approval through the migration tool, or manual application and acknowledgement. |
 | Auth and storage choices | Preserve explicitly requested providers. The builder may implement them beyond the starters; account setup and provider-specific verification still need to work. Public/shared versus private behavior follows the approved requirements. |
 | Verification | Execute real type/build checks and tagged browser tests, keep evidence, and independently review rewritten tests before accepting their passes. |
 | Recovery | Cancel, retain project files/data, resume saved stages, inspect runs and restore source checkpoints. A source checkpoint is not automatically a verified release. |
@@ -106,6 +106,7 @@ The managed SQL server is **PostgreSQL**. Microsoft SQL Server is not a maintain
 | Managed Postgres inspection | `db_schema`, `db_query`, with read-only verifier access; these are not exposed as inspection of an unrelated custom backend |
 | References | `reference_list`, `reference_search`, `reference_read`, `reference_image` |
 | Connections | `connections_list`, `connections_validate`, `connections_schema` |
+| Migrations | `supabase_apply_migration` (planner/builder, explicit SQL approval) |
 | Deployment | `deployment_status`, `deployment_deploy`, `deployment_rollback` |
 | Control | `request_capabilities`, `submit_spec`, `reply_only`, `submit_test_review` |
 
@@ -123,9 +124,9 @@ Custom environment configuration lives in the project's `.builder/runtime/develo
 
 ### Supabase connection
 
-Use Connections to save three distinct hosted project origins and public keys. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually to the indicated project, then acknowledge its exact source hash. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
+Use Connections to save three distinct hosted project origins and public keys. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually and acknowledge its exact source hash, or ask the agent to apply pending migrations using the saved host migration token. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
 
-Saving and testing access does not establish schema readiness or provision a new project. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
+Saving and testing access does not establish schema readiness or provision a new project. The migration tool acknowledges schema only after successful provider application. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
 
 ### Vercel deployment
 
@@ -144,7 +145,7 @@ Host tools resolve provider credentials locally. Connection forms send credentia
 | Model-provider key | Host only; not forwarded to application containers. |
 | Vercel API token | Host deployment adapter only; not application source, model arguments or deployment journal. |
 | Supabase test administrator key | Host reset code only, saved privately or referenced by a legacy environment variable name. |
-| Future Supabase account or migration credential | Host connection/migration service; not a builder shell credential. |
+| Supabase migration access token | Environment-specific host connection/migration service; never a builder shell credential. |
 | Application database credential | A limited application credential must reach the server runtime that connects to the database. Development runtime credentials can be accessible to the builder's container shell. |
 | Supabase publishable key | Public application configuration; it may be present in the browser. Administrative keys must not be substituted for it. |
 
@@ -160,10 +161,12 @@ Remaining priorities:
 
 1. Run a disposable real Supabase application through signup, ownership, uploads, Vercel promotion, a follow-up change and rollback. Current provider tests use mocked transport.
 2. Improve complete model-driven build/test reliability on representative requests, measuring repair rounds and manual interventions.
-3. Add reviewed migration execution bound to SQL hash and environment, then consider separate candidate deployment/promotion tools.
+3. Exercise migration recovery with real accounts, then consider separate candidate deployment/promotion tools.
 4. Add provider-account OAuth and provisioning only when needed. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
 
-The current Supabase workflow still requires all three distinct environments, a disposable test administrator key and manually installed test reset helper. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
+`supabase_apply_migration` reads bounded source SQL from the project, presents full SQL in the browser approval, and uses the selected environment's private Management API token. It applies only new files in order; applied files cannot be edited or removed. The test helper is included only for the disposable test target. Successful provider application automatically acknowledges the schema. Pending intent is durable; uncertain results block automatic replay until the operator inspects remote state and reconciles through manual acknowledgement. There is no automatic SQL rollback or remote drift audit. See the [migration setup and recovery guide](supabase-vercel.md).
+
+The current Supabase workflow still requires all three distinct environments, a disposable test administrator key and a reset helper installed manually or through reviewed migration application. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
 
 ## Connection and tool architecture
 
@@ -196,15 +199,21 @@ sequenceDiagram
     G->>H: Journal result and sanitized status
     H-->>A: Result without credential
     H-->>UI: Connection status or deployment URL
+    A->>G: Request Supabase migration for explicit environment
+    G-->>UI: Complete pending SQL, target and content hash
+    U->>H: Approve this exact SQL and target
+    G->>S: Resolve environment migration token
+    G->>P: Apply migration after input recheck
+    G->>H: Record applied file hashes and acknowledge schema
 ```
 
 ## Validation and remaining limits
 
-The latest code baseline passes **568 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **584 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
-Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, automatic migrations, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
+Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, advanced migration recovery, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
 
 ## Code map
 
@@ -216,10 +225,10 @@ Other remaining limits are the configured Next.js/npm/Docker runtime, custom-bac
 | Backend setup | [advisory recommendations](../src/backend/recommend.ts), [starter preparation](../src/backend/recipes.ts), [Supabase configuration](../src/backend/supabase.ts) |
 | Containers and preview | [Docker adapter](../src/sandbox/docker.ts), [preview supervisor](../src/preview/supervisor.ts), [test runtime](../src/sandbox/testApp.ts) |
 | Verification and release source | [checks](../src/verify/basic.ts), [browser runner](../src/verify/runner.ts), [test rewrite review](../src/verify/stage.ts), [verified artifacts](../src/runs/artifacts.ts) |
-| Connections | [private store](../src/connections/store.ts), [host service](../src/connections/service.ts), [agent tools](../src/tools/connections.ts), [forms](../src/review/connections-page.ts) |
+| Connections | [private store](../src/connections/store.ts), [host service](../src/connections/service.ts), [migration engine](../src/connections/migrations.ts), [agent tools](../src/tools/connections.ts), [forms](../src/review/connections-page.ts) |
 | Provider deployment | [Vercel adapter](../src/deploy/vercel.ts), [SSH adapter](../src/deploy/manager.ts), [setup guide](supabase-vercel.md) |
 | Routing and learning | [routing policy](../src/orchestration/policy.ts), [learning modules](../src/learning) |
 
 ## Project explanation
 
-“We built a local application builder around Pi. A TypeScript controller turns a conversation into an approved specification, gives a coding agent controlled tools, shows a running preview, and asks an independent agent to write browser tests. The controller decides what passed and freezes the verified source for deployment. Database and deployment operations run through host services so privileged credentials can stay outside the agents. Connections and registered host tools now expose Supabase inspection and Vercel deployment; real account-backed validation and reviewed migration execution are next.”
+“We built a local application builder around Pi. A TypeScript controller turns a conversation into an approved specification, gives a coding agent controlled tools, shows a running preview, and asks an independent agent to write browser tests. The controller decides what passed and freezes the verified source for deployment. Database and deployment operations run through host services so privileged credentials can stay outside the agents. Connections and registered host tools now expose Supabase inspection and Vercel deployment; reviewed migration execution is implemented, and real account-backed validation is next.”

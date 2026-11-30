@@ -82,7 +82,7 @@ export function requireSupabase(dir: string, environment: SupabaseEnvironment, s
   const config = readSupabaseConfig(dir, secrets);
   const target = config[environment];
   const hash = supabaseSchemaHash(dir);
-  if (target.schemaHash !== hash) throw new Error(`Supabase ${environment} requires an operator-reviewed migration. Apply app/supabase/*.sql, then acknowledge schemaHash ${hash} in Connections (or .builder/supabase.json for legacy setup).`);
+  if (target.schemaHash !== hash) throw new Error(`Supabase ${environment} requires an operator-reviewed migration. Use supabase_apply_migration with user approval, or manually apply app/supabase/*.sql and acknowledge schemaHash ${hash} in Connections (or .builder/supabase.json for legacy setup).`);
   return target;
 }
 

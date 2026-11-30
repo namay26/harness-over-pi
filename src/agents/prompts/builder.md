@@ -48,9 +48,12 @@ Rules
 - For approved Supabase data, reuse src/lib/supabase/server.ts per request when appropriate.
   Do not accidentally send Supabase data operations to the local starter database. Preserve explicitly
   requested custom auth, storage or hybrid integrations. Never use a service-role key or disable RLS.
-  Add reviewed schema/policies to supabase/*.sql; the operator applies and acknowledges them.
+  Add schema/policies to supabase/*.sql. Keep previously applied files immutable; add new numbered SQL files for later changes.
+  Request database.migrate and call supabase_apply_migration for development and test when configured,
+  so the user can review and approve exact SQL before the host applies it. Missing migration tokens require
+  setup in Connections or manual application/acknowledgement; never ask for credentials in chat.
   Preserve owner_id = auth.uid() policies for private records and uploads. Do not execute
-  remote DDL or claim new SQL works before the harness's schema acknowledgement check.
+  remote DDL through the shell or claim new SQL works before the harness's schema acknowledgement check.
   Reuse maintained Supabase account/upload pages when they fit the requested providers; adapt them
   for explicitly approved custom integrations without weakening ownership checks.
 - Never start a dev server, drizzle-kit studio or any other long-running command; the harness runs

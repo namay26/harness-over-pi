@@ -44,6 +44,12 @@ export function connectionTools(project: string, role: Role) {
       },
     }),
     defineTool({
+      name: "supabase_apply_migration", label: "Review and apply Supabase migration",
+      description: "Show complete pending source SQL and the exact Supabase environment to the user for explicit approval, then apply through the host. Applied SQL files are immutable; add new numbered files for later changes. Never supply credentials or raw SQL in arguments.",
+      parameters: Type.Object({ environment: Type.Union([Type.Literal("development"), Type.Literal("test"), Type.Literal("production")]) }, { additionalProperties: false }),
+      async execute(_id, { environment }, signal) { return result(await service.applyMigration(environment, signal)); },
+    }),
+    defineTool({
       name: "deployment_status", label: "Inspect deployment", description: "Read the configured deployment journal and provider status without publishing.",
       parameters: Type.Object({}, { additionalProperties: false }),
       async execute(_id, _params, signal) { return result(await service.deployment("status", false, signal)); },

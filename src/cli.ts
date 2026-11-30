@@ -84,10 +84,11 @@ try {
     projectDir: dir, runs: store, lease: () => worker.token(),
     authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
     onDeployment: (result) => activity.publish({ type: "deployment.updated", message: JSON.stringify(result) }),
-    confirm: async (text, signal) => {
+    confirm: async (text, signal, review) => {
+      if (!webOnly) process.stdout.write(`\n${text}\n${review ? review.sql + "\n" : ""}[yes/no] > `);
       const execution = executionFor(dir)?.signal;
       const combined = signal && execution ? AbortSignal.any([signal, execution]) : signal ?? execution;
-      return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: combined })).trim().toLowerCase() === "yes";
+      return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: combined, review })).trim().toLowerCase() === "yes";
     },
   });
   activity.onDeploymentState = () => connections.deploymentMetadata();

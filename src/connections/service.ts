@@ -1,3 +1,4 @@
+import { SupabaseMigrations, type SqlReview } from "./migrations.ts";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ interface Options {
   runs: RunStore;
   lease: () => Lease;
   authorize: () => void;
-  confirm: (text: string, signal?: AbortSignal) => Promise<boolean>;
+  confirm: (text: string, signal?: AbortSignal, review?: SqlReview) => Promise<boolean>;
   secrets?: ConnectionStore;
   fetch?: typeof fetch;
   onDeployment?: (result: { stage?: string; revision?: string; url?: string }) => void;
@@ -69,11 +70,13 @@ export function connectionEnvironment(value: unknown): TargetEnvironment {
 export class ProjectConnections {
   readonly secrets: ConnectionStore;
   private request: typeof fetch;
+  private migrations: SupabaseMigrations;
   private lastDeployment?: { target: string; stage?: string; url?: string };
 
   constructor(private o: Options) {
     this.secrets = o.secrets ?? new ConnectionStore(o.projectDir);
     this.request = o.fetch ?? fetch;
+    this.migrations = new SupabaseMigrations({ ...o, secrets: this.secrets, request: this.request });
   }
 
   // Return metadata only; never serialize the saved credential objects into UI or agent results.
@@ -85,7 +88,7 @@ export class ProjectConnections {
         configured: true, schemaHash,
         environments: ENVIRONMENTS.map((environment) => {
           const target = saved.supabase!.targets[environment];
-          return { environment, url: target?.url, hasKey: !!target?.publishableKey,
+          return { environment, url: target?.url, hasKey: !!target?.publishableKey, hasMigrationToken: !!target?.managementToken,
             schemaApplied: target?.schemaHash === schemaHash, hasAdminKey: environment === "test" && !!saved.supabase!.testAdminKey };
         }),
       } : { configured: false, schemaHash, environments: [] },
@@ -107,7 +110,8 @@ export class ProjectConnections {
       const publishableKey = credential(input.publishableKey, same ? previous?.publishableKey : undefined);
       assertSupabasePublishableKey(publishableKey);
       for (const other of ENVIRONMENTS) if (other !== environment && connection.targets[other]?.url === url) throw new Error("Development, test and production must use distinct Supabase projects.");
-      connection.targets[environment] = { url, publishableKey, schemaHash: same ? previous!.schemaHash : "0".repeat(64) };
+      const managementToken = input.managementToken ? credential(input.managementToken) : same ? previous?.managementToken : undefined;
+      connection.targets[environment] = { url, publishableKey, managementToken, schemaHash: same ? previous!.schemaHash : "0".repeat(64) };
       if (environment === "test") {
         const admin = input.testAdminKey || (same ? connection.testAdminKey : undefined);
         if (admin) { assertSupabaseAdminKey(admin); connection.testAdminKey = admin as string; }
@@ -214,7 +218,13 @@ export class ProjectConnections {
     if (hash !== schema.schemaHash || revision !== schema.connectionRevision) throw new Error("SQL or connection changed. Reload and review the current SQL before acknowledging it.");
     const saved = this.secrets.read();
     saved.supabase!.targets[environment]!.schemaHash = schema.schemaHash;
+    this.migrations.acknowledge(environment);
     this.secrets.write(saved);
+  }
+
+  // Apply only reviewed SQL to the explicitly selected saved Supabase target.
+  applyMigration(environment: TargetEnvironment, signal?: AbortSignal) {
+    return this.migrations.apply(connectionEnvironment(environment), signal);
   }
 
   // Report a safe deployment destination, including legacy operator configuration.
