@@ -23,6 +23,7 @@ import { startReviewServer } from "./review/server.ts";
 import { PreviewSupervisor } from "./preview/supervisor.ts";
 import { captureSource } from "./preview/source.ts";
 import { prepareBackend } from "./backend/recipes.ts";
+import { usesManagedPostgres } from "./sandbox/database.ts";
 import { ReferenceStore, importReferencePath } from "./references/store.ts";
 import { RunStore } from "./runs/store.ts";
 import { ProjectWorker } from "./runs/worker.ts";
@@ -163,10 +164,11 @@ try {
         const target = deploymentConfig();
         const action = message.trim();
         if (target.provider === "vercel") {
-          if (!usesSupabase(dir)) throw new Error("Vercel deployment requires the Supabase recipe; local database/uploads cannot persist on Vercel. Use a new Supabase project or the SSH target.");
-          const production = action === "/deploy" ? requireSupabase(dir, "production") : readSupabaseConfig(dir).production;
-          const config = { ...target, supabaseUrl: production.url, reviewedSchemaHash: production.schemaHash };
-          const vercel = new VercelDeploymentManager({ projectDir: dir, backend: "supabase", storage: loadSpec(dir)?.backend?.storage,
+          const supabase = usesSupabase(dir);
+          if (action === "/deploy" && !supabase && usesManagedPostgres(dir)) throw new Error("The managed local Postgres database cannot run on Vercel. Configure an external database or use the SSH target.");
+          const production = supabase ? action === "/deploy" ? requireSupabase(dir, "production") : readSupabaseConfig(dir).production : undefined;
+          const config = production ? { ...target, supabaseUrl: production.url, reviewedSchemaHash: production.schemaHash } : target;
+          const vercel = new VercelDeploymentManager({ projectDir: dir, backend: supabase ? "supabase" : "external", storage: loadSpec(dir)?.backend?.storage,
             authorize: () => { worker.assert(); context.signal.throwIfAborted(); },
             journal: { get: (key) => store.getEffect(key), put: (key, record) => store.putEffect(key, record, worker.token()) },
           });
@@ -211,7 +213,7 @@ try {
       if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not set. Put it in .env before starting model work.");
       const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
       await handleMessage({
-        dir, agents, ui, tests, prepare: prepareBackend, selectTask: (task) => learning.select(task),
+        dir, agents, ui, tests, prepare: (dir, spec) => prepareBackend(dir, spec, (note) => ui.say(note)), selectTask: (task) => learning.select(task),
         checks: async (project, mode) => {
           await preview.refresh().catch(() => {});
           const checked = await runBasicChecks(project, undefined, undefined, { mode });

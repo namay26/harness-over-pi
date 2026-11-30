@@ -1,6 +1,6 @@
 # Supabase backend and Vercel deployment
 
-This MVP connects existing projects. It does not create accounts/projects, migrate existing Better Auth users, or provision provider OAuth credentials. Existing applications keep the local Postgres/Better Auth/storage recipe. Start a new workspace for the Supabase recipe; ask the planner explicitly to use Supabase and approve its recommendation.
+This MVP connects existing projects. It does not create accounts/projects, automatically migrate existing users/data, or provision provider OAuth credentials. Ask the planner explicitly to use Supabase and approve its recommendation. Existing implementations are preserved when starter installation conflicts with an approved provider/auth/storage change; the builder can implement the migration code, while reviewed remote schema/data migration remains operator-managed. A new workspace remains the simplest way to test a different provider.
 
 ## Configure Supabase
 
@@ -69,7 +69,7 @@ Omit `teamId` for a personal project. `/deploy` requires completed verification 
 
 The deployment journal records the remote deployment ID before polling. Ambiguous creation outcomes are reconciled by metadata or blocked for operator inspection, rather than issuing another creation request. Existing unrelated production releases are not silently adopted. Reconcile dashboard/journal drift before proceeding.
 
-Vercel support is limited to Supabase-backed apps. The existing SSH target remains available for applications using managed local Postgres and filesystem uploads. Supabase schema changes may be deployed only after the exact new schema hash is acknowledged; a previous application version does not undo an applied schema migration.
+Vercel also accepts verified stateless or externally backed Next.js apps without Supabase dependencies or Supabase environment variables. Configure their production services separately; external-backend setup is not automatically inferred. The SSH target remains available for applications using managed local Postgres and filesystem uploads, which cannot persist inside a Vercel deployment. Supabase schema changes may be deployed only after the exact new schema hash is acknowledged; a previous application version does not undo an applied schema migration.
 
 ## Validation boundary
 

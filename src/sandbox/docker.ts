@@ -1,8 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { usesSupabase } from "../backend/supabase.ts";
 import { spawn } from "node:child_process";
 import { assertExecution, executionFor, delay } from "../runs/context.ts";
+import { usesManagedPostgres } from "./database.ts";
 
 const PASSED_THROUGH = ["PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "WEB_PORT", "DEV_PORT"];
 
@@ -54,9 +55,28 @@ export function dockerCommand(dir: string, args: string[], opts: ComposeOptions 
 
 // Run Compose commands in this project's isolated namespace.
 export function compose(dir: string, args: string[], opts: ComposeOptions = {}) {
+  assertExecution(dir, opts.ignoreCancellation);
   const overrides = usesSupabase(dir) && existsSync(join(dir, ".builder", "runtime", "supabase-compose.yaml"))
     ? ["-f", "compose.yaml", "-f", ".builder/runtime/supabase-compose.yaml"] : [];
+  if (!usesManagedPostgres(dir)) {
+    const file = externalDatabaseOverride(dir);
+    if (!overrides.length) overrides.push("-f", "compose.yaml");
+    overrides.push("-f", file);
+  }
   return dockerCommand(dir, ["compose", "-p", `builder-${basename(dir)}`, ...overrides, ...args], opts);
+}
+
+// Let custom backends use environment files without inheriting local Postgres dependencies or URLs.
+function externalDatabaseOverride(dir: string): string {
+  const file = ".builder/runtime/external-database-compose.yaml";
+  const body = "services:\n" + ["shell", "web", "web-dev", "web-test", "supabase-test-build"].map((service) =>
+    `  ${service}:\n    depends_on: !reset {}\n    environment:\n      DATABASE_URL: !reset null\n`).join("");
+  const path = join(dir, file);
+  if (!existsSync(path) || readFileSync(path, "utf8") !== body) {
+    mkdirSync(join(dir, ".builder", "runtime"), { recursive: true, mode: 0o700 });
+    writeFileSync(path, body, { mode: 0o600 });
+  }
+  return file;
 }
 
 // Stop all project containers, including orphaned one-off build processes, without deleting volumes.

@@ -4,7 +4,7 @@ import { Type } from "typebox";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compose } from "../sandbox/docker.ts";
-import { PUSH_SCHEMA, schemaApplied } from "../sandbox/database.ts";
+import { PUSH_SCHEMA, schemaApplied, usesManagedPostgres } from "../sandbox/database.ts";
 import { ProjectActivity } from "../review/activity.ts";
 import { captureSource, writeSource, type SourceSnapshot } from "./source.ts";
 import { assertExecution, executionFor, delay } from "../runs/context.ts";
@@ -145,14 +145,14 @@ export class PreviewSupervisor {
         const state = this.o.activity.snapshot().preview;
         if (state?.status === "ready" && state.revision === source.revision && this.runtimeConfig === runtimeConfig) return;
         this.o.activity.setPreview({ url: this.url, revision: source.revision, status: "building" });
-        await this.command(["up", "-d", "--wait", "db"]);
+        if (usesManagedPostgres(this.o.dir)) await this.command(["up", "-d", "--wait", "db"]);
         const packages = ["package.json", "package-lock.json"].map((name) => source.files.get(name)?.toString() ?? "").join("\n");
         if (packages !== this.packages) {
           await this.command(["run", "--rm", "-T", "shell", "npm", "install"]);
           this.packages = packages;
         }
         const schema = schemaSource(source);
-        if (!supabase && schema !== this.schema) {
+        if (usesManagedPostgres(this.o.dir) && schema !== this.schema) {
           const output = await this.command(["run", "--rm", "-T", "shell", ...PUSH_SCHEMA]);
           if (!schemaApplied(output)) throw new Error(`Development schema failed:\n${output.slice(-3000)}`);
           this.schema = schema;

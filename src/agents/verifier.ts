@@ -1,4 +1,4 @@
-import { usesSupabase } from "../backend/supabase.ts";
+import { usesManagedPostgres } from "../sandbox/database.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -65,7 +65,8 @@ export function createVerifierAgent(o: {
 
   async function withSession<T>(work: (session: RoleSession) => Promise<T>, finished?: () => boolean): Promise<T> {
     mkdirSync(testsDir, { recursive: true });
-    const activeTools = tools.filter((tool) => !usesSupabase(projectDir) || !["db_query", "db_schema"].includes(tool.name));
+    const managedPostgres = usesManagedPostgres(projectDir);
+    const activeTools = tools.filter((tool) => managedPostgres || !["db_query", "db_schema"].includes(tool.name));
     const session = await (o.createSession ?? createRoleSession)({
       role: "verifier", projectDir, root: projectDir, systemPrompt: PROMPT,
       readable: [join(projectDir, "app"), join(projectDir, "e2e")], writable: [testsDir],

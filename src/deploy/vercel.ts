@@ -32,7 +32,7 @@ export interface VercelDeploymentRecord extends DeployArtifact {
 
 interface Options {
   projectDir: string;
-  backend: "supabase";
+  backend: "supabase" | "external";
   storage?: "none" | "supabase" | "local";
   journal: { get(key: string): VercelDeploymentRecord | undefined; put(key: string, record: VercelDeploymentRecord): void };
   fetch?: typeof globalThis.fetch;
@@ -110,8 +110,6 @@ function sourceFiles(artifact: DeployArtifact): Map<string, Buffer> {
   const source = captureSource(artifact.sourceDir);
   if (source.revision !== artifact.revision || !source.files.has("package-lock.json")) throw new Error("Frozen Vercel source does not match the verified artifact or lacks package-lock.json.");
   if (source.files.has("vercel.json")) throw new Error("Custom vercel.json overrides require separate review; this MVP uses harness-owned build settings.");
-  const packageJson = JSON.parse(source.files.get("package.json")?.toString() ?? "{}");
-  if (!packageJson.dependencies?.["@supabase/supabase-js"] && !packageJson.dependencies?.["@supabase/ssr"]) throw new Error("Vercel deployment requires a Supabase-backed application.");
   const storage = source.files.get("src/lib/storage.ts")?.toString() ?? "";
   if (/node:fs|STORAGE_ROOT|createLocalStorage/.test(storage)) throw new Error("Vercel cannot persist local upload storage. Select Supabase storage first.");
   const token = process.env.VERCEL_TOKEN;
@@ -138,11 +136,11 @@ export class VercelDeploymentManager {
 
   async deploy(artifact: DeployArtifact, config: VercelDeployConfig, signal?: AbortSignal): Promise<VercelDeploymentRecord> {
     validateVercelConfig(config);
-    if (this.options.backend !== "supabase" || this.options.storage === "local") throw new Error("Vercel requires Supabase-backed data and persistent storage.");
+    if (this.options.storage === "local") throw new Error("Vercel cannot persist local upload storage. Configure external persistent storage first.");
     if (!/^[a-z0-9-]{8,64}$/.test(artifact.id) || !artifact.schemaHash || !artifact.specHash || !Number.isFinite(Date.parse(artifact.verifiedAt))) throw new Error("Invalid verified Vercel artifact.");
     const files = sourceFiles(artifact);
     const current = this.options.journal.get(this.currentKey(config));
-    if (current && current.schemaHash !== artifact.schemaHash && config.reviewedSchemaHash !== artifact.schemaHash) throw new Error("Supabase schema changes require an operator-reviewed migration before deployment; automatic schema changes are blocked.");
+    if (current && current.schemaHash !== artifact.schemaHash && config.reviewedSchemaHash !== artifact.schemaHash) throw new Error("Database schema changes require an operator-reviewed migration before deployment; automatic schema changes are blocked.");
     let record = this.options.journal.get(this.key(artifact.id, config));
     if (record && (record.revision !== artifact.revision || record.schemaHash !== artifact.schemaHash || record.specHash !== artifact.specHash)) throw new Error("Vercel artifact identity cannot be reused for different verified source.");
     const project = await this.project(config, signal);
@@ -308,6 +306,7 @@ export class VercelDeploymentManager {
   }
 
   private async checkEnvironment(config: VercelDeployConfig, signal?: AbortSignal): Promise<void> {
+    if (this.options.backend !== "supabase") return;
     const result = await this.api(config, `/v10/projects/${config.projectId}/env?decrypt=false`, "GET", undefined, signal) as { envs?: { key: string; type: string; value?: string; target?: string[] }[] };
     const entries = Array.isArray(result) ? result : result.envs;
     if (!Array.isArray(entries)) throw new Error("Vercel environment metadata could not be verified.");

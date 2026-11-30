@@ -94,14 +94,20 @@ describe("maintained Supabase provider", () => {
     expect(readFileSync(path, "utf8")).toBe("custom application data operations");
   });
 
-  it("blocks provider and ownership changes instead of silently migrating existing apps", async () => {
+  it("defers starter installation without blocking custom provider and ownership migrations", async () => {
+    const note = vi.fn();
     const local = createProject("local-existing", projectDir());
     await prepareBackend(local.dir, spec());
-    await expect(prepareBackend(local.dir, selected())).rejects.toThrow("explicit data/auth/storage migration");
+    const localRecord = readFileSync(join(local.dir, ".builder", "recipes.json"), "utf8");
+    await expect(prepareBackend(local.dir, selected(), note)).resolves.toBeUndefined();
+    expect(readFileSync(join(local.dir, ".builder", "recipes.json"), "utf8")).toBe(localRecord);
     const remote = createProject("remote-existing", projectDir());
     await prepareBackend(remote.dir, selected());
-    await expect(prepareBackend(remote.dir, spec())).rejects.toThrow("explicit data/auth/storage migration");
-    await expect(prepareBackend(remote.dir, selected(true))).rejects.toThrow("explicit migration");
+    const sql = readFileSync(join(remote.appDir, "supabase", "schema.sql"), "utf8");
+    await expect(prepareBackend(remote.dir, spec(), note)).resolves.toBeUndefined();
+    await expect(prepareBackend(remote.dir, selected(true), note)).resolves.toBeUndefined();
+    expect(readFileSync(join(remote.appDir, "supabase", "schema.sql"), "utf8")).toBe(sql);
+    expect(note).toHaveBeenCalledTimes(3);
   });
 
   it("resolves a new authenticated client for each upload listing", async () => {

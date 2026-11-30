@@ -11,7 +11,7 @@ const config: VercelDeployConfig = { provider: "vercel", projectId: "prj_demo", 
 afterEach(() => vi.unstubAllEnvs());
 
 // Model Vercel REST behavior without making requests or publishing a deployment.
-function setup() {
+function setup(backend: "supabase" | "external" = "supabase") {
   vi.stubEnv("VERCEL_TOKEN", TOKEN);
   const project = projectDir();
   const sourceDir = join(project, "frozen");
@@ -77,7 +77,7 @@ function setup() {
     throw new Error(`Unexpected request ${url.pathname}`);
   });
   const authorize = vi.fn();
-  const manager = new VercelDeploymentManager({ projectDir: project, backend: "supabase", storage: "supabase", fetch, authorize,
+  const manager = new VercelDeploymentManager({ projectDir: project, backend, storage: "none", fetch, authorize,
     wait: async () => {}, pollAttempts: 1, journal: {
       get: (key) => records.has(key) ? structuredClone(records.get(key)) : undefined,
       put: (key, record) => { records.set(key, structuredClone(record)); },
@@ -88,6 +88,15 @@ function setup() {
 }
 
 describe("Vercel staged deployment", () => {
+  it("deploys a verified stateless app without a Supabase dependency or credentials", async () => {
+    const v = setup("external");
+    writeFileSync(join(v.artifact.sourceDir, "package.json"), '{"name":"app","dependencies":{"next":"16.4.6"}}');
+    v.artifact.revision = captureSource(v.artifact.sourceDir).revision;
+    v.state.environmentKey = "";
+    await expect(v.manager.deploy(v.artifact, { ...config, supabaseUrl: undefined })).resolves.toMatchObject({ stage: "deployed" });
+    expect(v.fetch.mock.calls.some(([input]) => new URL(String(input)).pathname.includes("/env"))).toBe(false);
+    expect(v.promotions()).toHaveLength(1);
+  });
   it("uploads hashed frozen files, stages production settings, smoke-checks before promotion, and excludes credentials", async () => {
     const v = setup();
     const result = await v.manager.deploy(v.artifact, config);

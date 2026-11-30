@@ -10,13 +10,16 @@ Writing tests
 - Start every test with await page.goto("/") or another app path. Use page.getByRole("button",
   { name: "Add" }) for accessible roles; page.click('button[name="Add"]') is a CSS attribute query,
   not a role query. Use getByPlaceholder for placeholder text.
-- Each test file starts with empty tables. Still give your data a unique name (add Date.now()) and
+- Managed Postgres/Supabase test files start with empty tables. Custom backend cleanup is not automatic:
+  use its configured isolated test environment, avoid assuming empty tables, and report missing setup.
+  Give your data a unique name (add Date.now()) and
   assert on that data. After saving, wait until it appears, and after deleting, until it
   is gone, before you reload or continue: reloading at once cancels the request.
 - Prefer one test per file. Database reset happens between files, not between tests in a file.
 - To prove data is saved, reload the page and assert again.
-- If people sign in, sign in a second user on the otherPage fixture and assert they cannot see
-  the first user's data. Do not create browser contexts yourself.
+- For private data, sign in a second user on otherPage and assert they cannot access the first
+  user's records. For approved public/shared data, verify the intended shared visibility and write
+  permissions instead. Do not create browser contexts yourself.
 - Never use test.skip, test.fixme, test.only or test.fail. Every test must assert something.
 - Never call the app's API (no page.request, request or fetch). If a person cannot do it on the
   page, the test must fail.

@@ -6,7 +6,8 @@ import { captureSource } from "../src/preview/source.ts";
 import { ProjectActivity } from "../src/review/activity.ts";
 import type { compose } from "../src/sandbox/docker.ts";
 import { projectDir } from "./fakes.ts";
-import { loadState, saveState } from "../src/state.ts";
+import { loadState, saveState, saveSpec } from "../src/state.ts";
+import { spec } from "./helpers.ts";
 
 function setup() {
   const dir = projectDir();
@@ -23,6 +24,15 @@ function setup() {
 }
 
 describe("development preview supervisor", () => {
+  it("prepares custom-database apps without forcing the starter schema", async () => {
+    const p = setup();
+    saveSpec(p.dir, spec([], { backendRequirements: { database: "SQLite", dataModel: "relational", transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: [] } }));
+    try {
+      await p.preview.refresh();
+      expect(p.exec.mock.calls.some(([, args]) => args.includes("drizzle-kit"))).toBe(false);
+      expect(p.activity.snapshot().preview?.status).toBe("ready");
+    } finally { await p.preview.close(); }
+  });
   it("prepares an isolated live copy and deduplicates concurrent refreshes", async () => {
     const p = setup();
     try {

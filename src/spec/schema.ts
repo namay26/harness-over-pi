@@ -32,8 +32,11 @@ export const SpecSchema = Type.Object({
   backendRequirements: Type.Object({
     provider: Type.Optional(StringEnum(["postgres", "supabase"] as const)),
     database: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    externalDatabase: Type.Optional(Type.Boolean({ description: "True when the user requires an externally hosted database rather than the local starter container." })),
+    authenticationProvider: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+    storageProvider: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
     dataModel: StringEnum(["unspecified", "relational", "document", "key-value", "none"] as const),
     transactions: Type.Boolean(), uploads: Type.Boolean(), realtime: Type.Boolean(), backgroundJobs: Type.Boolean(),
     services: Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { maxItems: 10 }),
-  }, { description: "Only in-scope requirements. Use unspecified for no database preference; identify deferred services instead of inventing working integrations." }),
+  }, { description: "Preserve all in-scope requirements, including custom databases and services beyond the starters. Use unspecified for no database preference; identify setup dependencies without dropping requested features." }),
 });

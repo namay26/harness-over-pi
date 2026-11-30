@@ -171,11 +171,11 @@ The deterministic policy remains the safety floor. Routing, capability enforceme
 
 ## Supabase and Vercel
 
-New projects can explicitly select the Supabase backend for shared or account-owned data, email/password accounts, and private uploads. Existing Postgres/Better Auth projects keep their current backend; in-place provider/user/storage migration is outside this MVP. Supabase uploads require accounts and are limited to 4 MiB so proxied uploads/downloads fit Vercel's default function payload limit.
+Projects can explicitly select the Supabase backend for shared or account-owned data, email/password accounts, and private uploads. Recipes preserve existing implementations instead of forcing provider/user/storage migrations; approved custom migration code can be built, while remote data/schema changes remain operator-managed. The maintained private Supabase upload recipe requires accounts and limits files to 4 MiB; explicitly requested custom auth/storage implementations are handled separately.
 
 Configure distinct development, disposable test and production Supabase projects in `.builder/supabase.json`. Apply reviewed `app/supabase/*.sql` through your migration workflow, then acknowledge the exact hash reported by `/supabase status`. No remote production DDL is automatically applied. A test-only marker-bound RPC and host-only administrative key permit fixture cleanup; no service/secret key reaches generated app containers, browser bundles or agent tools.
 
-For Vercel, configure an existing project, public production Supabase environment values, host-side `VERCEL_TOKEN`, and `provider: "vercel"` in `.builder/deploy.json`. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
+For Vercel, configure an existing project, host-side `VERCEL_TOKEN`, and `provider: "vercel"` in `.builder/deploy.json`. Stateless apps do not need Supabase; external services need their own production configuration. Supabase apps retain public production URL/key checks. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
 
 See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account creation, Supabase Management OAuth and social-provider provisioning are deferred. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
 
@@ -236,7 +236,23 @@ Validation includes real Chromium imports of Markdown, a Chrome-generated text P
 
 The spec shows a suggested starter, its reason, assumptions and implementation notes before approval. Recipes provide Postgres/Drizzle with optional email/password accounts and local uploads, or the Supabase starter. They are suggestions, not a feature allowlist. Other databases, realtime behavior, background jobs and external services can proceed to custom implementation without dropping the approved requirements. Missing service credentials, runtime configuration or schema setup must be reported explicitly; the recipe system does not provision those dependencies automatically. Existing saved specs remain readable.
 
-After approval, maintained files from `recipes/` are installed before the builder runs. Auth provides `/sign-up`, `/sign-in`, `/account`, and `/api/auth/*`; uploads provide `/uploads` and `/api/uploads`. The builder integrates these pages into the requested interface. First-install conflicts with existing files or dependencies stop with an explanation. Repeated installation preserves customized recipe files and application schema code. Recipes are additive; removing features does not automatically delete existing tables or user data.
+After approval, applicable maintained files from `recipes/` are installed before the builder runs. Auth provides `/sign-up`, `/sign-in`, `/account`, and `/api/auth/*`; uploads provide `/uploads` and `/api/uploads`. Explicitly named authentication and storage providers take precedence over default recipes. If starter installation conflicts with existing files, dependencies or an approved provider change, it is deferred with an explanation so the builder can adapt the implementation. Existing code, SQL and data are preserved; actual remote schema application still requires operator review. Removing features does not automatically delete existing tables or user data.
+
+### Runtime boundaries
+
+Recipes do not limit application features. The following are execution or verification boundaries rather than a feature allowlist:
+
+| Area | Current boundary |
+|---|---|
+| Framework | Next.js, TypeScript, npm and Docker are the configured runner. Other frameworks need runtime/build adapters, rather than disabling build checks. |
+| Database tooling | Drizzle migrations run only for the managed Postgres starter. Custom/database-free backends do not inherit its database container or URL. Configure custom development/test `DATABASE_URL` values in `.builder/runtime/development.env` and `test.env`; custom databases still need their own migration setup. Managed Postgres inspection tools are not presented as custom-database inspection. |
+| Test cleanup | Automatic reset covers managed Postgres and configured disposable Supabase projects. Custom backends need isolated test configuration and cleanup; the local reset does not reset an external database. |
+| Auth and visibility | Explicit auth/storage providers are preserved. Private versus public/shared behavior and persistence follow the approved requirements. |
+| Browser | Agent browser navigation stays on its application origin; configured Supabase API subrequests are supported. Other browser-side API origins and third-party login redirects need browser-policy support. Server-side custom integrations can still be implemented. |
+| Deployment | Vercel accepts verified stateless or externally backed Next.js apps, including Supabase. Managed local Postgres and persistent filesystem uploads require the SSH runtime or migration to external services. External production services must be configured separately. |
+| Permissions | Agents remain project-scoped; secrets, production schema acknowledgements, verified-artifact deployment and resource budgets remain enforced. |
+
+Custom Prisma, migration-directory and SQL schema files are included in deployment schema fingerprints. That records source changes; it does not apply migrations or prove external database state. New deployment paths are transport-tested; live account-backed validation is still required.
 
 Auth uses a project-specific secret stored under `.builder/runtime/`, mounted read-only into app runtime services rather than the builder shell. Builds do not need the secret. Email verification, password-reset delivery, social OAuth, and external connectors are deferred. Application queries still need server-side ownership checks using `getCurrentUser()` or `requireUser()`.
 

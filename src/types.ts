@@ -37,6 +37,9 @@ export interface Spec {
 export interface BackendRequirements {
   provider?: "postgres" | "supabase";
   database?: string;
+  externalDatabase?: boolean;
+  authenticationProvider?: string;
+  storageProvider?: string;
   dataModel: "unspecified" | "relational" | "document" | "key-value" | "none";
   transactions: boolean;
   uploads: boolean;

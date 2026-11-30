@@ -2,7 +2,7 @@ import { captureSource, writeSource } from "../preview/source.ts";
 import { assertExecution } from "../runs/context.ts";
 import { usesSupabase, requireSupabase, writeSupabaseRuntime, resetSupabaseTest } from "../backend/supabase.ts";
 import { compose } from "./docker.ts";
-import { PUSH_SCHEMA, schemaApplied } from "./database.ts";
+import { PUSH_SCHEMA, schemaApplied, usesManagedPostgres } from "./database.ts";
 import { existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -34,6 +34,12 @@ export async function resetTestApp(dir: string, exec = compose): Promise<void> {
     if (result.code !== 0) throw new Error("Could not prepare the Supabase test application.");
     return;
   }
+  if (!usesManagedPostgres(dir)) {
+    emptyTestUploads(dir);
+    const result = await exec(dir, ["up", "-d", "--wait", "--force-recreate", TEST_SERVICE], { timeoutMs: 600_000 });
+    if (result.code !== 0) throw new Error(`Could not prepare the custom test application:\n${result.output.slice(-2000)}`);
+    return;
+  }
   const run = async (args: string[], ok = (_output: string) => true) => {
     const { code, output } = await exec(dir, args, { timeoutMs: 600_000 });
     if (code !== 0 || !ok(output)) throw new Error(`Could not prepare the test app:\n${output.slice(-2000)}`);
@@ -45,8 +51,10 @@ export async function resetTestApp(dir: string, exec = compose): Promise<void> {
   await psql("app", `DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE)`, `CREATE DATABASE ${TEST_DB}`);
   await psql(TEST_DB, "GRANT USAGE ON SCHEMA public TO reader",
     "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO reader");
-  await run(["run", "--rm", "-T", "-e", `DATABASE_URL=postgres://app:app@db:5432/${TEST_DB}`, "shell", ...PUSH_SCHEMA],
-    schemaApplied);
+  if (usesManagedPostgres(dir)) {
+    await run(["run", "--rm", "-T", "-e", `DATABASE_URL=postgres://app:app@db:5432/${TEST_DB}`, "shell", ...PUSH_SCHEMA],
+      schemaApplied);
+  }
   emptyTestUploads(dir);
   await run(["up", "-d", "--wait", "--force-recreate", TEST_SERVICE]);
 }
@@ -59,6 +67,7 @@ END $$`;
 
 export async function emptyTestTables(dir: string, exec = compose): Promise<void> {
   if (usesSupabase(dir)) { await resetSupabaseTest(dir); return; }
+  if (!usesManagedPostgres(dir)) { emptyTestUploads(dir); return; }
   const { code, output } = await exec(dir,
     ["exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-U", "app", "-d", TEST_DB, "-c", EMPTY_TABLES]);
   if (code !== 0) throw new Error(`Could not empty the test database:\n${output.slice(-2000)}`);

@@ -57,9 +57,9 @@ function recommendation(pattern: string): string {
 function recipeGuidance(category: OutcomeCategory): string[] {
   const guidance: Partial<Record<OutcomeCategory, string[]>> = {
     visual: ["Keep bounded visual changes in CSS and compare source fingerprints before skipping dependency/schema work.", "Retain type checks, production build and browser regression."],
-    authentication: ["Start from the maintained email/password account recipe.", "Verify sign-in, session persistence and ownership checks with distinct users."],
+    authentication: ["Reuse maintained account recipes when they fit; preserve explicitly requested authentication providers.", "Verify sign-in, session persistence and ownership checks with distinct users."],
     isolation: ["Enforce record ownership on the server and test with two isolated users.", "Preserve denied-access assertions when correcting tests."],
-    crud: ["Keep storage changes within the maintained Postgres/Drizzle recipe.", "Verify create, update and delete through browser interactions and reload persistence."],
+    crud: ["Preserve the approved database and storage choices; use starter recipes only where applicable.", "Verify create, update and delete through browser interactions and reload persistence."],
     references: ["Tie requirements to stable reference locators and exact source evidence.", "Inspect design images only with an image-capable model."],
     deployment: ["Deploy frozen verified source and smoke-check a candidate before promotion.", "Block unreviewed schema changes and retain a same-schema rollback release."],
     interrupted: ["Stop leftover execution containers before resuming persisted stages.", "Retain interrupted-attempt evidence separately from verified completion."],

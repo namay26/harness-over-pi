@@ -24,10 +24,23 @@ describe("backend recommendations", () => {
     const uploads = { ...requirements, uploads: true };
     const shared = recommendBackend(spec([], { backendRequirements: uploads }));
     expect(shared).toMatchObject({ recipe: "postgres-storage", storage: "local", authentication: "none" });
-    expect(shared.assumptions.join()).toContain("shared by all visitors");
+    expect(shared.assumptions.join()).toContain("shared access");
     const privateFiles = recommendBackend(spec([], { needsAccounts: true, backendRequirements: uploads }));
     expect(privateFiles.recipe).toBe("postgres-auth-storage");
-    expect(privateFiles.assumptions.join()).toContain("private to the signed-in owner");
+    expect(privateFiles.assumptions.join()).toContain("default to private ownership");
+  });
+
+  it("preserves explicitly requested auth and storage providers instead of installing defaults", async () => {
+    const p = createProject("custom-providers", projectDir());
+    const custom = spec([], { needsAccounts: true, backendRequirements: {
+      ...requirements, uploads: true, authenticationProvider: "Clerk", storageProvider: "S3",
+    } });
+    const backend = recommendBackend(custom);
+    expect(backend).toMatchObject({ authentication: "none", storage: "none" });
+    expect(backend.advisories.join()).toMatch(/Clerk.*S3/);
+    await prepareBackend(p.dir, custom);
+    expect(existsSync(join(p.appDir, "src/lib/auth.ts"))).toBe(false);
+    expect(existsSync(join(p.appDir, "src/lib/storage.ts"))).toBe(false);
   });
 
   it.each([
@@ -129,9 +142,24 @@ describe("maintained backend recipes", () => {
     const p = createProject("conflict", projectDir());
     mkdirSync(join(p.appDir, "src", "lib"), { recursive: true });
     writeFileSync(join(p.appDir, "src", "lib", "storage.ts"), "existing implementation");
-    await expect(prepareBackend(p.dir, spec([], { backendRequirements: { ...requirements, uploads: true } }))).rejects.toThrow("Recipe conflict");
+    const note = vi.fn();
+    await expect(prepareBackend(p.dir, spec([], { backendRequirements: { ...requirements, uploads: true } }), note)).resolves.toBeUndefined();
+    expect(note).toHaveBeenCalledWith(expect.stringContaining("Starter installation deferred"));
     expect(readFileSync(join(p.appDir, "src", "lib", "storage.ts"), "utf8")).toBe("existing implementation");
     expect(existsSync(join(p.appDir, "src", "app", "uploads", "page.tsx"))).toBe(false);
+  });
+
+  it("does not force maintained dependency versions on custom implementations", async () => {
+    const p = createProject("custom-auth", projectDir());
+    const pkgPath = join(p.appDir, "package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    pkg.dependencies["better-auth"] = "custom-version";
+    writeJson(pkgPath, pkg);
+    const note = vi.fn();
+    await expect(prepareBackend(p.dir, spec([], { needsAccounts: true }), note)).resolves.toBeUndefined();
+    expect(note).toHaveBeenCalledWith(expect.stringContaining("custom-version"));
+    expect(JSON.parse(readFileSync(pkgPath, "utf8")).dependencies["better-auth"]).toBe("custom-version");
+    expect(existsSync(join(p.appDir, "src", "lib", "auth.ts"))).toBe(false);
   });
 
   it("leaves database-specific recipes to custom implementation for an explicitly named database", async () => {

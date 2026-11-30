@@ -35,6 +35,15 @@ function setup() {
 }
 
 describe("verified deployment artifacts", () => {
+  it.each(["prisma/schema.prisma", "migrations/001.sql", "custom/schema.sql"])("fingerprints custom schema definitions: %s", (name) => {
+    const p = setup();
+    const first = p.freeze();
+    const file = join(p.app, name);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "custom schema");
+    const next = freezeVerifiedArtifact(p.dir, p.store, p.lease, captureSource(p.app).revision, p.approved, p.results);
+    expect(next.schemaHash).not.toBe(first.schemaHash);
+  });
   it("freezes the checked bytes independently of the editable app and persists metadata", () => {
     const p = setup();
     const artifact = p.freeze();

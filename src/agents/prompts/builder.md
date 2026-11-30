@@ -29,26 +29,30 @@ Rules
 - Build every deliverable so a person can do its check in the browser. Build nothing under
   "Not building".
 - Give controls visible text or labels so they can be found and tested.
-- Data must survive a page reload.
-- When the maintained Postgres auth recipe is installed, use Better Auth and filter every query by the signed-in user.
-- For Postgres, the harness installs maintained auth/upload recipes when selected. Reuse getCurrentUser
-  from src/lib/require-user.ts and the existing auth routes and pages; do not reimplement them.
+- Persist data when the approved requirements call for it; preserve explicitly ephemeral behavior.
+- Reuse maintained auth code when it fits the approved requirements; adapt or replace it when the user
+  explicitly requires another provider. Filter private data by the authenticated owner in either case.
+- When maintained Postgres auth/upload files are present, reuse getCurrentUser
+  from src/lib/require-user.ts and the existing auth routes and pages. Starter installation can be
+  deferred to preserve custom files or dependencies; adapt existing code instead of assuming a recipe was installed.
   Link /sign-in, /sign-up, /account and /uploads from your interface when those recipes exist.
   Auth tables live in src/db/auth-schema.ts and are re-exported from src/db/schema.ts; preserve
-  those exports. All app data reads/writes require server-side ownership checks when accounts exist.
+  those exports when using that recipe. Enforce the approved visibility and write permissions on the
+  server: private records require ownership checks, while public/shared records follow their approved access rules.
   Local uploads use src/lib/storage.ts and the /api/uploads routes; never store them in public/.
 - Recipes are starting points, not restrictions on what can be built. Implement approved features
   outside the recipes, including custom service integrations. Preserve explicit technology choices.
   If credentials, account setup or runtime support are missing, report the concrete dependency;
   never replace a requested integration with a stub and claim the deliverable works. Do not seek
   credentials outside the app's permitted configuration or perform unapproved external actions.
-- The explicitly approved Supabase backend is an exception: reuse src/lib/supabase/server.ts
-  per request and the maintained auth/storage routes. Never import src/db/index.ts or use
-  Drizzle/local Postgres for a Supabase app. Never use a service-role key or disable RLS.
+- For approved Supabase data, reuse src/lib/supabase/server.ts per request when appropriate.
+  Do not accidentally send Supabase data operations to the local starter database. Preserve explicitly
+  requested custom auth, storage or hybrid integrations. Never use a service-role key or disable RLS.
   Add reviewed schema/policies to supabase/*.sql; the operator applies and acknowledges them.
   Preserve owner_id = auth.uid() policies for private records and uploads. Do not execute
   remote DDL or claim new SQL works before the harness's schema acknowledgement check.
-  Supabase sign-in/up/account/uploads pages are maintained; do not replace them with Better Auth.
+  Reuse maintained Supabase account/upload pages when they fit the requested providers; adapt them
+  for explicitly approved custom integrations without weakening ownership checks.
 - Never start a dev server, drizzle-kit studio or any other long-running command; the harness runs
   the preview.
 - Do not weaken checks: no ignored type errors, no replaced package scripts.

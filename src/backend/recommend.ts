@@ -21,13 +21,20 @@ export function recommendBackend(spec: Spec): BackendRecommendation {
   const requirements = spec.backendRequirements ?? inferRequirements(spec);
   const provider = requirements.provider ?? (/^supabase$/i.test(requirements.database ?? "")
     || requirements.services.some((service) => /^supabase$/i.test(service)) ? "supabase" : "postgres");
-  const customDatabase = !!requirements.database && !/^(?:postgres(?:ql)?|supabase)$/i.test(requirements.database);
+  const customDatabase = (!!requirements.database && !/^(?:postgres(?:ql)?|supabase)$/i.test(requirements.database))
+    || (!!requirements.externalDatabase && provider !== "supabase");
+  const databaseName = requirements.database ?? "external database";
+  const customAuth = !!requirements.authenticationProvider && !/^(?:email[- /]?password)$/i.test(requirements.authenticationProvider)
+    && !(provider === "supabase" ? /^supabase$/i : /^better[- ]?auth$/i).test(requirements.authenticationProvider);
+  const customStorage = !!requirements.storageProvider && !(provider === "supabase" ? /^supabase$/i : /^(?:local|filesystem)$/i).test(requirements.storageProvider);
   const advisories: string[] = [];
-  if (customDatabase) advisories.push(`Database '${requirements.database}' needs a custom implementation and runtime configuration; preserve the requested database rather than substituting the starter.`);
+  if (customDatabase) advisories.push(`Database '${databaseName}' needs a custom implementation and runtime configuration; preserve the requested database rather than substituting the starter.`);
   if (requirements.dataModel === "document") advisories.push("Document/NoSQL storage needs a custom data model or database integration beyond the maintained recipe.");
   if (requirements.dataModel === "key-value") advisories.push("Dedicated key-value storage needs a custom implementation or configured service.");
   if (requirements.realtime) advisories.push("Realtime behavior needs custom implementation; the recipe does not provision a managed realtime service.");
   if (requirements.backgroundJobs) advisories.push("Background jobs need custom implementation and a suitable runtime or scheduler.");
+  if (customAuth) advisories.push(`Preserve the requested '${requirements.authenticationProvider}' authentication provider and implement its account and ownership integration; do not substitute the starter auth recipe.`);
+  if (customStorage) advisories.push(`Preserve the requested '${requirements.storageProvider}' storage provider and implement its configured storage integration.`);
   for (const service of requirements.services) {
     if (provider === "supabase" && /^supabase$/i.test(service)) continue;
     advisories.push(`External service '${service}' needs custom integration and may need user-supplied credentials or account setup. Do not claim it works until verified.`);
@@ -35,14 +42,14 @@ export function recommendBackend(spec: Spec): BackendRecommendation {
   if (provider === "supabase" && requirements.uploads && !spec.needsAccounts) {
     advisories.push("The maintained private Supabase upload recipe assumes signed-in accounts; implement the approved shared upload behavior separately without silently adding authentication.");
   }
-  const authentication = !customDatabase && spec.needsAccounts ? "email-password" : "none";
-  const storage = !customDatabase && requirements.uploads
+  const authentication = !customDatabase && !customAuth && spec.needsAccounts ? "email-password" : "none";
+  const storage = !customDatabase && !customStorage && !customAuth && requirements.uploads
     ? provider === "supabase" ? spec.needsAccounts ? "supabase" : "none" : "local" : "none";
   return {
     provider,
     recipe: `${provider}${authentication !== "none" ? "-auth" : ""}${storage !== "none" ? "-storage" : ""}` as BackendRecommendation["recipe"],
     authentication, storage, advisories,
-    reason: customDatabase ? `The starter does not provision '${requirements.database}'; implement and configure the explicitly requested database.`
+    reason: customDatabase ? `The starter does not provision '${databaseName}'; implement and configure the explicitly requested database.`
       : provider === "supabase" ? "Use the explicitly selected Supabase project's Postgres API, request-scoped clients, and reviewed row-level security."
       : requirements.transactions
       ? "Postgres supports the relationships and transactional changes this app needs."
@@ -52,8 +59,9 @@ export function recommendBackend(spec: Spec): BackendRecommendation {
     assumptions: [
       ...(provider === "supabase" ? ["An operator supplies separate development, test, and production Supabase projects and applies the reviewed SQL before execution."]
         : !customDatabase && requirements.dataModel === "unspecified" ? ["Postgres is the default; no database preference was specified."] : []),
-      ...(requirements.uploads ? [spec.needsAccounts ? "Uploads are private to the signed-in owner." : "Uploads are shared by all visitors; no accounts were requested."] : []),
-      ...(spec.needsAccounts ? [customDatabase ? "Implement the approved account behavior against the requested database; the Postgres auth recipe is not installed."
+      ...(requirements.uploads ? [spec.needsAccounts ? "Starter uploads default to private ownership; adapt visibility when the approved requirements explicitly call for sharing."
+        : "Starter uploads default to shared access when no accounts are requested; preserve the approved visibility rules."] : []),
+      ...(spec.needsAccounts ? [customDatabase || customAuth ? "Implement the approved account provider and enforce ownership for private data/uploads; the default auth recipe is not installed."
         : provider === "supabase" ? "Use Supabase email/password sign-in. Email confirmation settings are operator-controlled; social OAuth is not configured."
         : "Use email/password sign-in. Social OAuth and email delivery are deferred."] : []),
     ],

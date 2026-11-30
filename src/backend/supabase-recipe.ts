@@ -13,17 +13,21 @@ interface Installed { provider?: "postgres" | "supabase"; files: Record<string, 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 
 // Install the reviewed Supabase source recipe without credentials or remote SQL execution.
-export async function prepareSupabaseRecipe(dir: string, spec: Spec): Promise<void> {
+export async function prepareSupabaseRecipe(dir: string, spec: Spec, onNote: (note: string) => void = () => {}): Promise<void> {
   const app = join(dir, "app");
   const recordPath = join(dir, ".builder", "recipes.json");
   const existing = readJson<Installed>(recordPath);
   const installed = existing ?? { files: {}, recipes: [] };
-  if (existing && installed.provider !== "supabase") throw new Error("Changing an existing Postgres backend to Supabase requires an explicit data/auth/storage migration; use a new project.");
-  const auth = spec.needsAccounts;
+  if (existing && installed.provider !== "supabase") {
+    onNote("Starter installation deferred: preserve the existing backend and implement the approved data/auth/storage migration explicitly.");
+    return;
+  }
+  const auth = recommendBackend(spec).authentication === "email-password";
   const storage = recommendBackend(spec).storage === "supabase";
   const selected = ["supabase", ...(auth ? ["supabase-auth"] : []), ...(storage ? ["supabase-storage"] : [])];
   if (existing && selected.join(",") !== installed.recipes.join(",")) {
-    throw new Error("Changing existing Supabase authentication or storage requires an explicit migration; the maintained recipe will not rewrite its policies.");
+    onNote("Starter installation deferred: implement the approved Supabase auth/storage changes with reviewed migrations, preserving existing policies until then.");
+    return;
   }
   const manifest = readJson<Manifest>(join(BASE, "manifest.json"));
   if (!manifest) throw new Error("Maintained Supabase recipe is missing.");
@@ -35,15 +39,21 @@ export async function prepareSupabaseRecipe(dir: string, spec: Spec): Promise<vo
     const target = join(app, name);
     if (existsSync(target)) {
       if (installed.files[name]) continue;
-      if (readFileSync(target, "utf8") !== body) throw new Error(`Recipe conflict at ${name}; migrate the existing auth/storage implementation explicitly.`);
+      if (readFileSync(target, "utf8") !== body) {
+        onNote(`Starter installation deferred at ${name}: adapt the existing implementation to the approved requirements.`);
+        return;
+      }
     }
     writes.set(name, body);
   }
   const sqlPath = "supabase/schema.sql";
   if (!installed.files[sqlPath]) {
-    const data = readFileSync(join(BASE, "sql", auth ? "private-items.sql" : "shared-items.sql"), "utf8");
+    const data = readFileSync(join(BASE, "sql", spec.needsAccounts ? "private-items.sql" : "shared-items.sql"), "utf8");
     const bucket = storage ? readFileSync(join(BASE, "sql", "storage.sql"), "utf8") : "";
-    if (existsSync(join(app, sqlPath))) throw new Error("Existing Supabase SQL must be reviewed and migrated explicitly.");
+    if (existsSync(join(app, sqlPath))) {
+      onNote("Starter installation deferred: preserve existing Supabase SQL and implement reviewed migrations for the approved requirements.");
+      return;
+    }
     writes.set(sqlPath, `${data}\n${bucket}`);
   }
   const pkgPath = join(app, "package.json");
@@ -51,7 +61,10 @@ export async function prepareSupabaseRecipe(dir: string, spec: Spec): Promise<vo
   if (!pkg) throw new Error("Application package.json is missing.");
   pkg.dependencies ??= {};
   for (const [name, version] of Object.entries(manifest.dependencies)) {
-    if (pkg.dependencies[name] && pkg.dependencies[name] !== version) throw new Error(`Supabase recipe requires ${name}@${version}; migrate this dependency explicitly.`);
+    if (pkg.dependencies[name] && pkg.dependencies[name] !== version) {
+      onNote(`Starter installation deferred: adapt to existing ${name}@${pkg.dependencies[name]} instead of forcing ${version}.`);
+      return;
+    }
     pkg.dependencies[name] = version;
   }
   for (const [name, body] of writes) {

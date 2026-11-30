@@ -15,9 +15,9 @@ interface Installed { provider?: "postgres" | "supabase"; files: Record<string, 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 
 // Materialize selected recipes after approval without overwriting existing app customizations.
-export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
+export async function prepareBackend(dir: string, spec: Spec, onNote: (note: string) => void = () => {}): Promise<void> {
   const backend = recommendBackend(spec);
-  if (backend.provider === "supabase") return prepareSupabaseRecipe(dir, spec);
+  if (backend.provider === "supabase") return prepareSupabaseRecipe(dir, spec, onNote);
   ensureBackendRuntime(dir);
   const selected = [
     ...(backend.authentication === "email-password" ? ["auth"] : []),
@@ -26,7 +26,10 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   const app = join(dir, "app");
   const recordPath = join(dir, ".builder", "recipes.json");
   const installed = readJson<Installed>(recordPath) ?? { files: {}, recipes: [] };
-  if (installed.provider === "supabase") throw new Error("Changing an existing Supabase backend to Postgres requires an explicit data/auth/storage migration; use a new project.");
+  if (installed.provider === "supabase") {
+    onNote("Starter installation deferred: preserve the existing Supabase implementation and implement the approved data/auth/storage migration explicitly.");
+    return;
+  }
   const writes = new Map<string, string>();
   const dependencies: Record<string, string> = {};
   for (const recipe of selected) {
@@ -40,7 +43,10 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
       const target = join(app, name);
       if (existsSync(target)) {
         if (installed.files[name]) continue;
-        if (readFileSync(target, "utf8") !== body) throw new Error(`Recipe conflict at ${name}. Preserve or migrate the existing implementation before installing ${recipe}.`);
+        if (readFileSync(target, "utf8") !== body) {
+          onNote(`Starter installation deferred at ${name}: preserve the existing implementation and adapt it to the approved requirements.`);
+          return;
+        }
       }
       writes.set(name, body);
     }
@@ -52,7 +58,10 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
       : 'export async function getStorageOwner(): Promise<string> {\n  return "public";\n}\n';
     const target = join(app, adapter);
     if (existsSync(target) && installed.files[adapter] && digest(readFileSync(target, "utf8")) !== installed.files[adapter]) {
-      if (backend.authentication === "email-password" && !installed.recipes.includes("auth")) throw new Error("Custom storage ownership adapter must be migrated before adding accounts.");
+      if (backend.authentication === "email-password" && !installed.recipes.includes("auth")) {
+        onNote("Starter installation deferred: adapt the custom storage ownership implementation when adding accounts.");
+        return;
+      }
     } else writes.set(adapter, body);
   }
   const pkgPath = join(app, "package.json");
@@ -61,7 +70,8 @@ export async function prepareBackend(dir: string, spec: Spec): Promise<void> {
   pkg.dependencies ??= {};
   for (const [name, version] of Object.entries(dependencies)) {
     if (pkg.dependencies[name] && pkg.dependencies[name] !== version && !installed.recipes.includes("auth")) {
-      throw new Error(`Recipe requires ${name}@${version}; migrate the existing dependency explicitly.`);
+      onNote(`Starter installation deferred: preserve ${name}@${pkg.dependencies[name]} and adapt the integration rather than forcing the recipe version ${version}.`);
+      return;
     }
     pkg.dependencies[name] ??= version;
   }

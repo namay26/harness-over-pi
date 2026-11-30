@@ -59,7 +59,9 @@ describe("adaptive orchestration policy", () => {
   it.each([
     ["ECONNREFUSED while starting test database", "environment", "operator"],
     ["Test rewrite not accepted: assertion removed", "incorrect-test", "verifier"],
-    ["Unsupported external service Calendar", "unsupported", "user"],
+    ["Unsupported external service Calendar", "application", "builder"],
+    ["Supabase development requires an operator-reviewed migration", "environment", "operator"],
+    ["Supabase is unconfigured", "environment", "operator"],
     ["OpenRouter provider rate limit", "provider", "retry"],
     ["Model triage stopped without a diagnosis or test correction", "provider", "retry"],
     ["TypeError: total is undefined", "application", "builder"],
