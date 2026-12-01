@@ -8,12 +8,13 @@ export type TargetEnvironment = "development" | "test" | "production";
 export const ENVIRONMENTS: TargetEnvironment[] = ["development", "test", "production"];
 export const TEST_SECRET_REF = "HARNESS_CONNECTION_SUPABASE_TEST";
 export interface SupabaseConnection {
-  targets: Partial<Record<TargetEnvironment, { url: string; publishableKey: string; schemaHash: string; managementToken?: string }>>;
+  targets: Partial<Record<TargetEnvironment, { url: string; publishableKey: string; schemaHash: string; managementToken?: string; authorization?: "account" }>>;
   testAdminKey?: string;
   resetNonce: string;
 }
-export interface VercelConnection { projectId: string; teamId?: string; productionUrl?: string; token: string }
-export interface Connections { supabase?: SupabaseConnection; vercel?: VercelConnection; disabled?: Provider[] }
+export interface VercelConnection { projectId: string; teamId?: string; productionUrl?: string; token?: string; authorization?: "account" }
+export interface ProviderAuthorization { accessToken: string; refreshToken?: string; expiresAt?: number }
+export interface Connections { supabase?: SupabaseConnection; vercel?: VercelConnection; disabled?: Provider[]; authorizations?: Partial<Record<Provider, ProviderAuthorization>> }
 const ROOT = fileURLToPath(new URL("../../.harness/connections/", import.meta.url));
 
 // Keep project credentials in host-only files outside every generated application workspace.
@@ -65,5 +66,10 @@ export class ConnectionStore {
   // Bind confirmations and validation results to the exact credential version without exposing it.
   revision(): string {
     return createHash("sha256").update(JSON.stringify(this.read())).digest("hex");
+  }
+
+  // Share account authorization across local projects without sharing their environment assignments.
+  accounts(): ConnectionStore {
+    return new ConnectionStore(join(this.directory, "provider-accounts"), this.directory);
   }
 }

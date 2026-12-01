@@ -286,3 +286,106 @@ describe("host deployment tools", () => {
     await expect(validate.execute("id", { provider: "supabase", environment: "production" }, undefined, undefined, {} as never)).rejects.toThrow("test environment");
   });
 });
+
+describe("saved provider authorization and project assignment", () => {
+  function accounts(p: ReturnType<typeof setup>) {
+    p.secrets.accounts().write({ authorizations: { supabase: { accessToken: "sbp_account_fixture" },
+      vercel: { accessToken: "vercel_account_fixture", expiresAt: Date.now() + 3600000 } } });
+  }
+  const projects = () => Response.json([{ id: "library-dev", name: "Library" }, { id: "library-test", name: "Disposable library" }]);
+  const keys = () => Response.json([{ type: "publishable", api_key: "sb_publishable_selected" },
+    { type: "secret", api_key: "sb_secret_selected" }]);
+
+  it("reuses account login across projects without sharing their target assignments", () => {
+    const p = setup(); accounts(p);
+    const other = new ConnectionStore("another-app", p.root);
+    expect(other.accounts().read().authorizations?.supabase?.accessToken).toBe("sbp_account_fixture");
+    expect(other.read().supabase).toBeUndefined();
+    expect(p.service.list().accounts.supabase.connected).toBe(true);
+    expect(JSON.stringify(p.service.list())).not.toContain("account_fixture");
+  });
+
+  it("selects Supabase environments, imports keys host-side and never inherits schema approval", async () => {
+    const p = setup(); accounts(p);
+    p.request.mockImplementation(async (url) => String(url).includes("api-keys") ? keys() : projects());
+    await p.service.selectProject("supabase", { projectId: "library-dev", environment: "development" });
+    expect(p.secrets.read().supabase?.targets.development).toMatchObject({ url: "https://library-dev.supabase.co",
+      publishableKey: "sb_publishable_selected", authorization: "account", schemaHash: "0".repeat(64) });
+    expect(p.secrets.read().supabase?.testAdminKey).toBeUndefined();
+    p.service.shareProduction();
+    expect(p.secrets.read().supabase?.targets.production?.authorization).toBe("account");
+    await expect(p.service.selectProject("supabase", { projectId: "library-dev", environment: "test" })).rejects.toThrow("distinct");
+    await p.service.selectProject("supabase", { projectId: "library-test", environment: "test" });
+    expect(p.secrets.read().supabase?.testAdminKey).toBe("sb_secret_selected");
+    expect(JSON.stringify(p.service.list())).not.toMatch(/sb_secret|sb_publishable|sbp_account/);
+    expect(p.request.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
+  });
+
+  it("discovers paginated Vercel teams and binds the selected project to its team", async () => {
+    const p = setup(); accounts(p);
+    p.request.mockImplementation(async (url) => {
+      const u = new URL(String(url));
+      if (u.pathname === "/v2/teams") return Response.json({ teams: [{ id: "team_first", name: "First" }], pagination: u.searchParams.has("until") ? {} : { next: 123 } });
+      return Response.json({ projects: [{ id: "prj_selected", name: "Library" }] });
+    });
+    const result = await p.service.discover("vercel", "team_first");
+    expect(result.projects).toEqual([{ id: "prj_selected", name: "Library", teamId: "team_first" }]);
+    expect(p.request.mock.calls.some(([url]) => String(url).includes("until=123"))).toBe(true);
+    await p.service.selectProject("vercel", { projectId: "prj_selected", teamId: "team_first" });
+    expect(p.secrets.read().vercel).toEqual({ projectId: "prj_selected", teamId: "team_first", authorization: "account" });
+    p.request.mockResolvedValueOnce(Response.json({ id: "prj_selected", autoAssignCustomDomains: false }));
+    await p.service.validate("vercel");
+    expect(p.request.mock.lastCall?.[1]?.headers).toEqual({ Authorization: "Bearer vercel_account_fixture" });
+    p.service.save("vercel", { projectId: "prj_selected", teamId: "team_first", productionUrl: "https://library.example.com", token: "" });
+    expect(p.secrets.read().vercel?.authorization).toBe("account");
+  });
+
+  it("rejects inaccessible project and team selections without overwriting existing settings", async () => {
+    const p = setup(); accounts(p); p.saveVercel();
+    p.request.mockImplementation(async () => Response.json({ teams: [], projects: [] }));
+    await expect(p.service.selectProject("vercel", { projectId: "prj_unknown" })).rejects.toThrow("accessible project");
+    await expect(p.service.discover("vercel", "team_unknown")).rejects.toThrow("not accessible");
+    expect(p.secrets.read().vercel?.projectId).toBe("prj_test");
+  });
+
+  it("applies selected-project migrations with account authorization only after SQL approval", async () => {
+    const p = setup(); accounts(p); p.saveSupabase();
+    const saved = p.secrets.read();
+    saved.supabase!.targets.development!.authorization = "account";
+    p.secrets.write(saved);
+    p.request.mockResolvedValue(new Response("{}"));
+    await p.service.applyMigration("development");
+    expect(p.confirm).toHaveBeenCalledTimes(1);
+    expect(p.request.mock.calls[0]![1]?.headers).toMatchObject({ Authorization: "Bearer sbp_account_fixture" });
+  });
+
+  it("uses account-backed deployment with the same verified artifact and confirmation gates", async () => {
+    const p = setup(); accounts(p); p.verified();
+    p.secrets.write({ vercel: { projectId: "prj_selected", authorization: "account" } });
+    const deploy = vi.spyOn(VercelDeploymentManager.prototype, "deploy").mockResolvedValue({ stage: "deployed", revision: "verified", deploymentUrl: "https://candidate.vercel.app" } as never);
+    await expect(p.service.deployment("deploy", true)).resolves.toMatchObject({ stage: "deployed" });
+    expect(p.confirm.mock.calls[0]?.[0]).toContain("prj_selected");
+    expect(deploy).toHaveBeenCalledOnce();
+    p.confirm.mockImplementationOnce(async () => { p.service.login.disconnect("vercel"); return true; });
+    await expect(p.service.deployment("deploy", true)).rejects.toThrow("Account login changed");
+    expect(deploy).toHaveBeenCalledOnce();
+  });
+
+  it("blocks migration if account login is removed during SQL review", async () => {
+    const p = setup(); accounts(p); p.saveSupabase();
+    const saved = p.secrets.read(); saved.supabase!.targets.development!.authorization = "account"; p.secrets.write(saved);
+    p.confirm.mockImplementation(async () => { p.service.login.disconnect("supabase"); return true; });
+    await expect(p.service.applyMigration("development")).rejects.toThrow("changed during approval");
+    expect(p.request).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite project assignments if settings change during project discovery", async () => {
+    const p = setup(); accounts(p);
+    p.request.mockImplementation(async (url) => {
+      if (String(url).includes("api-keys")) { p.saveVercel(); return keys(); }
+      return projects();
+    });
+    await expect(p.service.selectProject("supabase", { projectId: "library-dev", environment: "development" })).rejects.toThrow("settings or login changed");
+    expect(p.secrets.read().supabase).toBeUndefined();
+  });
+});

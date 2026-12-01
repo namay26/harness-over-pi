@@ -182,7 +182,7 @@ Remaining priorities:
 1. Run a disposable real Supabase application through signup, ownership, uploads, Vercel promotion, a follow-up change and rollback. Current provider tests use mocked transport.
 2. Improve complete model-driven build/test reliability on representative requests, measuring repair rounds and manual interventions.
 3. Exercise migration recovery with real accounts, then consider separate candidate deployment/promotion tools.
-4. Add provider-account OAuth and provisioning only when needed. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
+4. Local one-time provider login and project selection are implemented; see [provider login](provider-login.md). Dedicated hosted OAuth integrations and project provisioning remain future work. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
 
 `supabase_apply_migration` reads bounded source SQL from the project, presents full SQL in the browser approval, and uses the selected environment's private Management API token. It applies only new files in order; applied files cannot be edited or removed. The test helper is included only for the disposable test target. Successful provider application automatically acknowledges the schema. Pending intent is durable; uncertain results block automatic replay until the operator inspects remote state and reconciles through manual acknowledgement. There is no automatic SQL rollback or remote drift audit. See the [migration setup and recovery guide](supabase-vercel.md).
 
@@ -233,7 +233,7 @@ The latest code baseline passes **614 automated tests**, TypeScript and diff che
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
-Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, advanced migration recovery, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
+Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, dedicated hosted OAuth integrations, advanced migration recovery, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
 
 ## Code map
 

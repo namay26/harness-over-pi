@@ -17,6 +17,7 @@ interface Options {
   authorize: () => void;
   confirm: (text: string, signal?: AbortSignal, review?: SqlReview) => Promise<boolean>;
   request: typeof fetch;
+  managementToken?: () => Promise<string>;
 }
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -83,7 +84,9 @@ export class SupabaseMigrations {
     const connection = this.o.secrets.read().supabase;
     const target = connection?.targets[environment];
     if (!target) throw new Error("Save the selected Supabase environment in Connections first.");
-    if (!target.managementToken) throw new Error("Save a Supabase personal access token for this environment in Connections to apply migrations.");
+    const managementToken = target.authorization === "account" ? await this.o.managementToken?.() : target.managementToken;
+    const accountRevision = target.authorization === "account" ? this.o.secrets.accounts().revision() : undefined;
+    if (!managementToken) throw new Error("Sign in to Supabase or save a personal access token for this environment in Connections to apply migrations.");
     const revision = this.o.secrets.revision();
     const helper = environment === "test" ? testResetSql(connection!.resetNonce) : undefined;
     const current = snapshot(this.o.projectDir, helper);
@@ -114,13 +117,14 @@ export class SupabaseMigrations {
     signal?.throwIfAborted();
     this.o.authorize();
     if (revision !== this.o.secrets.revision() || current.schemaHash !== snapshot(this.o.projectDir).schemaHash
+      || accountRevision && accountRevision !== this.o.secrets.accounts().revision()
       || JSON.stringify(this.o.runs.getEffect<Applied>(key) ?? { files: {} }) !== history) throw new Error("SQL, connection or migration history changed during approval. Review the migration again.");
     const ref = new URL(target.url).hostname.split(".")[0]!;
     this.o.runs.putEffect(key, { ...applied, pending: hash }, this.o.lease());
     let response: Response;
     try {
       response = await this.o.request(`https://api.supabase.com/v1/projects/${encodeURIComponent(ref)}/database/migrations`, {
-        method: "POST", redirect: "error", headers: { Authorization: `Bearer ${target.managementToken}`, "Content-Type": "application/json" },
+        method: "POST", redirect: "error", headers: { Authorization: `Bearer ${managementToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({ name: `harness_${hash}`, query: sql }),
         signal: AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(180000)]),
       });

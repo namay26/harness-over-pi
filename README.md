@@ -174,7 +174,7 @@ The deterministic policy remains the safety floor. Routing, capability enforceme
 ## Supabase and Vercel
 
 
-Use the workspace **Connections** tab to save/test existing Supabase and Vercel projects. Privileged keys stay in ignored host files under `.harness/connections/`, outside generated source and Docker mounts (0700 directories, 0600 files; local plaintext). Credential fields clear after saving and API metadata omits keys. Supabase SQL can be applied through a host tool after exact SQL review/approval, or manually acknowledged in the panel; provider-account OAuth and provisioning are deferred.
+Use the workspace **Connections** tab to sign in once to Supabase and Vercel, load existing projects, and assign targets. Account authorization is reused across local harness projects; manual credential forms remain available. See [one-time login](docs/provider-login.md). Privileged keys stay in ignored host files under `.harness/connections/`, outside generated source and Docker mounts (0700 directories, 0600 files; local plaintext). Credential fields clear after saving and API metadata omits keys. Supabase SQL can be applied through a host tool after exact SQL review/approval, or manually acknowledged in the panel; account login uses the providers’ CLI browser authorization protocols; project provisioning is deferred.
 
 Agents can inspect connections with `connections_list`, `connections_validate`, `connections_schema`, and request `deployment_status`, `deployment_deploy` or `deployment_rollback`. Deployment mutations require an eligible role/capability and explicit destination/artifact confirmation. UI and CLI use the same host service. Vercel production variables and staging settings still need dashboard setup; tests use mocked cloud transport, not a live release.
 
@@ -184,7 +184,7 @@ Configure Supabase development, disposable test and production targets; developm
 
 For Vercel, save an existing project and token in Connections, or use legacy host-side `VERCEL_TOKEN` and `provider: "vercel"` in `.builder/deploy.json`. Stateless apps do not need Supabase; external services need their own production configuration. Supabase apps retain public production URL/key checks. `/deploy` uploads frozen verified source, stages a production build without assigning domains, smoke-checks it and promotes the same deployment. Status/rollback reuse the durable journal; rollback does not reverse schema/data changes. The SSH target remains for local Postgres/filesystem-backed applications.
 
-See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account creation, Supabase Management OAuth and social-provider provisioning are deferred. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
+See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account/project creation, dedicated hosted OAuth integrations and social-provider provisioning are deferred. Local provider login is available through Connections. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
 
 ## Learning from outcomes
 

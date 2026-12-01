@@ -97,6 +97,25 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
       } else if (req.method === "GET" && url.pathname === "/api/connections") {
         if (!connections) throw new HttpError(503, "Connections are unavailable.");
         json(res, 200, connections.list());
+      } else if (req.method === "POST" && url.pathname === "/connections/login") {
+        if (!connections) throw new HttpError(503, "Connections are unavailable.");
+        const value = await readJson(req, 8192) as Record<string, unknown>;
+        if (!value || !["supabase", "vercel"].includes(value.provider as string)
+          || !["start", "complete", "projects", "select", "signout"].includes(value.action as string)) throw new HttpError(400, "Choose a provider and login action.");
+        const beforeSave = () => {
+          const state = store.snapshot();
+          if (state.busy && !state.question) throw new HttpError(409, "Wait for the active run or cancel it before changing authorization.");
+        };
+        beforeSave();
+        const provider = value.provider as "supabase" | "vercel";
+        let result;
+        if (value.action === "start") result = await connections.login.start(provider, beforeSave);
+        if (value.action === "complete") result = await connections.login.complete(provider, value.id, value.code, beforeSave);
+        if (value.action === "projects") result = await connections.discover(provider, value.teamId || undefined);
+        if (value.action === "select") result = await connections.selectProject(provider, value, beforeSave);
+        if (value.action === "signout") { connections.login.disconnect(provider); result = { message: "Saved account login removed. Project runtime keys are managed separately. Revoke the authorization at the provider to end remote access." }; }
+        if (["select", "signout", "complete"].includes(value.action as string)) onConnectionChanged?.(provider);
+        json(res, 200, result);
       } else if (req.method === "GET" && url.pathname === "/api/connections/sql") {
         if (!connections) throw new HttpError(503, "Connections are unavailable.");
         json(res, 200, connections.schema(connectionEnvironment(url.searchParams.get("environment"))));
