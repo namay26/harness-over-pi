@@ -64,6 +64,12 @@ describe("spec agent", () => {
     await expect(a.run({ messages: ["what is it?"], previous: good })).resolves.toEqual({ reply: "It tracks habits." });
     expect(a.options().tools).toEqual(["submit_spec", "reply_only"]);
   });
+  it("highlights the latest follow-up after the approved app context", async () => {
+    const a = agentWith([good]);
+    await a.run({ messages: ["build a library", "add some colour"], previous: good });
+    expect(a.prompts[0]).toMatch(/The approved spec so far:[\s\S]*Latest user message about the existing app:\nadd some colour/);
+    expect(a.options().systemPrompt).toContain("Copy unchanged deliverables and backend");
+  });
   it("never treats plain text as an answer, so a change request is not dropped", async () => {
     const a = agentWith([]);
     await expect(a.run({ messages: ["add delete"], previous: good })).rejects.toThrow("submit_spec");

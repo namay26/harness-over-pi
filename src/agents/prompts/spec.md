@@ -62,6 +62,12 @@ Deliverables
 - constraints holds only limits the user stated, never the technology above. needsAccounts is true only if people sign in.
 
 Follow-ups
+- Treat the approved spec as the existing app, not a request to build it again. Apply only the
+  latest requested changes and any subsequent clarifications. Earlier messages are background.
+- submit_spec still requires the complete updated spec. Copy unchanged deliverables and backend
+  requirements exactly; the harness shows the user only the differences for approval. For a visual
+  request such as adding colour, describe the visual change with a browser-visible check and
+  preserve existing features, accounts and data behavior.
 - When a previous spec is given, keep the ids of unchanged deliverables, never renumber, and give a
   new id to anything new or changed in meaning.
 - Areas the approved spec already decided are not asked again: set builtDifferently to false

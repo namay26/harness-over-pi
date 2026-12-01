@@ -153,8 +153,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     saveDraft(deps.dir, spec);
     state.stage = "approval";
     saveState(deps.dir, state);
-    deps.ui.say(renderSpec(spec));
-    if (diff) deps.ui.say(`Changes:\n${renderChanges(diff)}`);
+    deps.ui.say(diff ? `Proposed changes to the existing app:\n${renderChanges(diff)}` : renderSpec(spec));
 
     const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes", "approval")).trim();
     if (["no", "n"].includes(answer.toLowerCase())) {

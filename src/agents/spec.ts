@@ -64,6 +64,7 @@ export function createSpecAgent(o: {
         ...messages.map((m, i) => `<message n="${i + 1}">\n${m}\n</message>`),
         previous ? `The approved spec so far:\n${JSON.stringify(previous, null, 2)}` : "There is no spec yet.",
         referenceContext(references, messages.slice(-3).join("\n")),
+        previous ? `Latest user message about the existing app:\n${messages.at(-1) ?? ""}` : "",
       ].join("\n\n");
       const answered = () => {
         if (invalid >= MAX_INVALID) throw new Error(`The model kept sending an invalid spec: ${problems.join("; ")}`);
