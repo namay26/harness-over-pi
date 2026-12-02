@@ -22,7 +22,7 @@ function traceRows(events, state) {
     row.status = event.type === 'tool.failed' ? 'failed' : event.type === 'tool.completed' ? 'complete' : 'running';
     row.event = event;
   }
-  for (const row of rows) if (row.status === 'running' && !state.busy) row.status = 'stopped';
+  for (const row of rows) if (row.status === 'running' && !(state.chatBusy??state.busy)) row.status = 'stopped';
   return rows;
 }
 
@@ -85,7 +85,7 @@ function renderConversation(state) {
   const messages = state.conversation || [];
   const traces = (state.events || []).filter(event => event.type.startsWith('tool.')
     || ['stage.changed', 'files.changed', 'deployment.updated'].includes(event.type));
-  const key = JSON.stringify([messages, traces, state.busy]);
+  const key = JSON.stringify([messages, traces, state.chatBusy??state.busy]);
   if (key === conversationKey) return;
   conversationKey = key;
   const area = el('conversation');

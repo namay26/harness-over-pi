@@ -18,6 +18,16 @@ Explicit chat commands accepted as natural messages:
 
 Other messages are not mined for inferred preferences. Exact duplicate preferences are reused. Editing replaces the saved entry. Current explicit instructions and approved requirements take priority; project preferences override conflicting global preferences, and newer preferences override older conflicting preferences. Semantic conflict resolution is not automated; edit/forget conflicting entries in the panel. Do not place credentials in memory. Common credential-shaped values are rejected, but this is not a general secret detector.
 
+## Parallel conversations
+
+The scheduler permits one project-changing run and up to two read-only conversations across different chats. Greetings, clear questions and planning discussions such as “Plan a library app” can respond while another chat is building or awaiting approval. Planning discussions return proposals in chat, not an approved specification; submitting an implementation request still enters the serialized plan/approval/build workflow. Mixed requests such as “Plan it and then build it” stay in that workflow. Uncertain requests remain conservative.
+
+Each chat executes one request at a time, in order. A discussion cannot jump ahead of an earlier implementation request in the same chat. Additional discussions wait when both conversation slots are occupied. All lanes share the configured model request budget and provider rate limits.
+
+Async-local execution context isolates role/tool identity, cancellation and metrics. Read-only capabilities cannot grant mutation tools, and host guards reject project-state writes, migrations and deployment mutations. Readers never run project-container cleanup when cancelled. The UI's Cancel run control targets the selected chat, leaving other chats running. Terminal `/cancel` prefers the active writer when no chat is specified. Pending approvals remain attached to the writer's originating chat; parallel discussions cannot open workflow approvals.
+
+The sidebar and thinking indicator reflect active work per chat. Shutdown interrupts and persists active work across all lanes; Continue resumes the original request in the appropriate lane. This does not enable parallel application builders, branches or concurrent database/deployment changes.
+
 ## Persistence and isolation
 
 Each project's existing `.builder/harness.sqlite` contains:
@@ -56,4 +66,4 @@ The Memory panel shows preferences selected for the latest run and the saved che
 
 ## Validation
 
-Regression coverage includes legacy migration, scoped messages/drafts, cross-chat approval rejection, serialization and background replies, stale Continue rejection, archive/restore, preference scope and restart persistence, explicit remember requests, context selection/compaction hooks and HTTP origin protections. Browser checks use an isolated executor to exercise the UI and real persistence, including server restart. They make no model calls or cloud mutations. Existing checkpoint and deployment verification tests remain part of the full suite.
+Regression coverage includes legacy migration, scoped messages/drafts, cross-chat approval rejection, serialization and background replies, stale Continue rejection, archive/restore, preference scope and restart persistence, explicit remember requests, context selection/compaction hooks and HTTP origin protections. Parallel-lane tests also cover writer approval remaining intact, actor isolation across awaits, bounded concurrency, per-chat order, reader-only cancellation, interruption/resume and host mutation rejection. Browser checks use an isolated executor to exercise the UI and real persistence, including server restart. They make no model calls or cloud mutations. Existing checkpoint and deployment verification tests remain part of the full suite.

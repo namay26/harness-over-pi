@@ -135,7 +135,7 @@ Starting `npm run ui -- <project>` or the CLI prints a workspace URL (default `h
 
 Builder tool completions trigger source-change detection, including changes made through the shell. Updates are debounced, copied into `.builder/preview/app/`, and served by a separate `web-dev` service on port 3001. Each source revision restarts that development server before readiness is checked; its build output is separate from production/test output. The user page refreshes after readiness. Readiness does not mean deliverables passed verification.
 
-The conversation composer queues a request, tagged with the preview revision when available. Browser and CLI requests run through a single queue and the existing spec approval flow. Queued browser feedback is saved in SQLite; it never starts a second application writer.
+The conversation composer queues a request, tagged with the preview revision when available. Browser and CLI requests use one durable project scheduler. It serializes project changes and allows up to two read-only conversations in other chats. Queued browser feedback is saved in SQLite; it never starts a second application writer.
 
 Use **Restore working source checkpoint** when an update fails. Restoration is disabled during an active task, saves the displaced source under `.builder/before-restore/`, and clears old verification results. Database schema/data are not rolled back or reapplied during restoration. Use **Continue run** (or type `continue` in the CLI) to check the restored source against the currently approved spec. Checkpoints represent development readiness, not independent verification.
 
@@ -188,7 +188,7 @@ See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details
 
 ## Chats and shared preferences
 
-The left sidebar supports multiple chats within one project: create, switch, rename, archive and restore. Source, connections, approved requirements, preview and deployment are shared; messages, planning drafts, role histories and context checkpoints are chat-scoped. Project work stays serialized. Approvals are visible and answerable only in the originating chat; the sidebar links to background work that needs attention.
+The left sidebar supports multiple chats within one project: create, switch, rename, archive and restore. Source, connections, approved requirements, preview and deployment are shared; messages, planning drafts, role histories and context checkpoints are chat-scoped. Project changes stay serialized; greetings, questions and planning discussions can run concurrently in other chats. Each chat remains ordered. Approvals are visible and answerable only in the originating chat; the sidebar links to background work that needs attention.
 
 Use **Memory & preferences** to save, edit or forget explicit preferences for this project or all local projects. `Remember for all projects: prefer concise explanations` saves a global preference; `Remember for this project: use teal accents` and `Remember that …` save project preferences. This does not infer preferences automatically or promote learned guidance without evaluation.
 
@@ -218,7 +218,7 @@ Use `/guidance list`, `add <JSON path>`, `evaluate <id> <version> <host-suite>`,
 
 One worker owns each project. State lives in `.builder/harness.sqlite` with WAL journaling; legacy state/spec/draft JSON and pending feedback are imported once and retained. Pi transcripts remain under `.builder/sessions/`. Keep the SQLite database and its WAL/SHM files together while the worker is running; stop the worker before copying a workspace backup.
 
-After a crash, startup first stops project-labelled Docker containers, including one-off build processes, then marks active runs interrupted. It refuses to recover if container cleanup fails or the prior process is still alive. `continue` explicitly resumes saved stages; queued requests persist across restarts. A new requirement supersedes an older waiting request. Fix rounds retain the existing three-round bound. Checks and interrupted agent stages can replay; arbitrary shell actions are not guaranteed exactly once.
+After a crash, startup first stops project-labelled Docker containers, including one-off build processes, then marks active runs interrupted. It refuses to recover if container cleanup fails or the prior process is still alive. `continue` explicitly resumes saved stages; queued requests persist across restarts. A new implementation request supersedes older waiting work in the same chat. Read-only discussions preserve pending plans. Fix rounds retain the existing three-round bound. Checks and interrupted agent stages can replay; arbitrary shell actions are not guaranteed exactly once.
 
 Use `/cancel` or **Cancel active run** in the review page. Model work, rate-limit waits and local subprocesses receive cancellation, then project containers are stopped before the run is marked cancelled. Database and upload volumes are retained. `/exit` marks active work interrupted so it can resume after restart. Local development containers may need `/preview` to start again after cancellation.
 

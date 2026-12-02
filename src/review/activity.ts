@@ -26,6 +26,9 @@ export interface ReviewEvent {
 export type WorkspaceAction = "continue" | "preview" | "deploy" | "deploy-status" | "rollback" | "accept" | "correct";
 
 export interface ReviewSnapshot {
+  writerBusy?: boolean;
+  chatBusy?: boolean;
+  activeRuns?: { id: string; chatId: string; readOnly: boolean }[];
   chatId?: string;
   activeChatId?: string;
   questionChatId?: string;
@@ -56,7 +59,7 @@ export interface ReviewStore {
   answer?(id: string, text: string, chatId?: string): void;
   action?(action: WorkspaceAction, chatId?: string): unknown;
   restore(): Promise<void>;
-  cancel?(): Promise<void>;
+  cancel?(chatId?: string): Promise<void>;
 }
 
 export class ProjectActivity implements ReviewStore {
@@ -65,7 +68,7 @@ export class ProjectActivity implements ReviewStore {
   private sequence = 0;
   private restoreSource?: () => Promise<void>;
   onFeedback?: () => void;
-  onCancel?: () => Promise<void>;
+  onCancel?: (chatId?: string) => Promise<void>;
   onAnswer?: (id: string, text: string) => void;
   onAction?: (action: WorkspaceAction, chatId?: string) => unknown;
   onDeploymentState?: () => ReviewSnapshot["deployment"];
@@ -94,6 +97,8 @@ export class ProjectActivity implements ReviewStore {
     this.chats.get(chatId);
     const pending = this.runs.pending();
     const recent = this.runs.listRuns(500);
+    const activeRuns = pending.filter(run => run.status === "running").map(run => ({ id: run.id, chatId: run.chatId ?? "main",
+      readOnly: this.runs.getValue<{ readOnly?: boolean }>(`attempt:${run.id}:${run.attempt}`)?.readOnly === true }));
     const state = loadState(this.dir);
     let deployment: ReviewSnapshot["deployment"] = { configured: false };
     try {
@@ -101,7 +106,9 @@ export class ProjectActivity implements ReviewStore {
       if (config) deployment = { configured: true, provider: config.provider ?? "ssh", url: config.productionUrl ?? config.baseUrl };
       if (this.onDeploymentState) deployment = this.onDeploymentState();
     } catch {}
-    return structuredClone({ ...this.state, chatId, activeChatId: pending.find(run => run.status === "running")?.chatId,
+    return structuredClone({ ...this.state, chatId, writerBusy: this.state.busy, busy: this.state.busy || activeRuns.length > 0,
+      chatBusy: activeRuns.some(run => run.chatId === chatId), activeRuns,
+      activeChatId: (activeRuns.find(run => !run.readOnly) ?? activeRuns[0])?.chatId,
       chats: this.chats.list().map(chat => ({ ...chat, status: recent.find(run => run.chatId === chat.id)?.status })),
       contextCheckpoint: this.chats.checkpoint(chatId),
       memoryUsed: (() => { const run = recent.find(item => item.chatId === chatId); return run ? this.runs.getValue<{ contextUsed?: { id: string; updatedAt: number }[] }>(`attempt:${run.id}:${run.attempt}`)?.contextUsed ?? [] : []; })(), questionChatId: this.state.question ? this.questionChatId : undefined,
@@ -209,7 +216,7 @@ export class ProjectActivity implements ReviewStore {
   queueFeedback(text: string, chatId = "main") {
     if (this.chats.get(chatId).archived) throw new Error("Restore the archived chat before sending messages.");
     if (typeof text !== "string" || !text.trim() || text.length > 4000) throw new Error("Feedback must contain 1 to 4000 characters.");
-    if (this.snapshot().feedback.length >= 20) throw new Error("Feedback queue is full.");
+    if (this.runs.pending().filter(run => run.source === "feedback" && run.status === "queued").length >= 20) throw new Error("Feedback queue is full.");
     const item = { id: randomUUID(), text: text.trim(), revision: this.state.preview?.revision };
     this.runs.queue(item.text, "feedback", item.revision, item.id, chatId);
     this.addMessage("user", item.text, chatId);
@@ -231,8 +238,8 @@ export class ProjectActivity implements ReviewStore {
     finally { this.setBusy(false); }
   }
 
-  async cancel(): Promise<void> {
+  async cancel(chatId?: string): Promise<void> {
     if (!this.onCancel) throw new Error("There is no active run to cancel.");
-    await this.onCancel();
+    await this.onCancel(chatId);
   }
 }

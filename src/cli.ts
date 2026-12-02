@@ -72,10 +72,12 @@ try {
       activity.addMessage("assistant", text);
     },
     async ask(question, fallback, kind = "question") {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot open workflow approvals.");
       if (!webOnly) process.stdout.write(`\n${question}\n[Enter = ${fallback}] > `);
       return interactions.ask({ text: question, fallback, kind, signal: executionFor(dir)?.signal });
     },
     async confirm(text) {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot authorize project changes.");
       if (!webOnly) process.stdout.write(`\n${text} [yes/no] > `);
       return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: executionFor(dir)?.signal })).trim().toLowerCase() === "yes";
     },
@@ -86,6 +88,7 @@ try {
     authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
     onDeployment: (result) => activity.publish({ type: "deployment.updated", message: JSON.stringify(result) }),
     confirm: async (text, signal, review) => {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot authorize cloud changes.");
       if (!webOnly) process.stdout.write(`\n${text}\n${review ? review.sql + "\n" : ""}[yes/no] > `);
       const execution = executionFor(dir)?.signal;
       const combined = signal && execution ? AbortSignal.any([signal, execution]) : signal ?? execution;
@@ -222,17 +225,17 @@ try {
       ui.say(`Error: ${detail}`);
       throw error;
     } finally {
-      if (!context.signal.aborted && context.task?.route !== "discussion" && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
+      if (!context.readOnly && !context.signal.aborted && context.task?.route !== "discussion" && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
       console.log(`\n(${used()})\n> `);
     }
   }
 
   const queue = new ProjectQueue(activity, execute, {
-    worker, projectDir: dir, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); },
+    worker, projectDir: dir, executeReadOnly: execute, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); },
     onFinished: (run, context, status, error) => {
       if (!context.task && run.message.trim().startsWith("/")) return;
       finishOutcome(store, worker.token(), run, context, status, error);
-      const promoted = learning.refresh();
+      const promoted = context.readOnly ? undefined : learning.refresh();
       if (promoted) activity.publish({ type: "policy.promoted", message: `${promoted.id}: visual=${promoted.visualRoute}. Held-out routing replay passed; live quality is not measured.` });
     },
   });

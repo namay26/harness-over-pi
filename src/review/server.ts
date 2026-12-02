@@ -133,7 +133,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
           || !["start", "complete", "projects", "select", "signout"].includes(value.action as string)) throw new HttpError(400, "Choose a provider and login action.");
         const beforeSave = () => {
           const state = store.snapshot();
-          if (state.busy && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing authorization.");
+          if ((state.writerBusy ?? state.busy) && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing authorization.");
         };
         beforeSave();
         const provider = value.provider as "supabase" | "vercel";
@@ -154,7 +154,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         if (!value || !["supabase", "vercel"].includes(value.provider as string) || !["save", "validate", "remove", "acknowledge", "share-production"].includes(value.action as string)) throw new HttpError(400, "Choose a connection provider and action.");
         const provider = value.provider as "supabase" | "vercel";
         const state = store.snapshot();
-        if (value.action !== "validate" && state.busy && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
+        if (value.action !== "validate" && (state.writerBusy ?? state.busy) && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
         if (value.action === "save") connections.save(provider, value);
         if (value.action === "remove") connections.remove(provider);
         if (value.action === "share-production") {
@@ -213,7 +213,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         const allowed = ["continue", "preview", "deploy", "deploy-status", "rollback", "accept", "correct"];
         if (!value || typeof value.action !== "string" || !allowed.includes(value.action)) throw new HttpError(400, "Unknown workspace action.");
         if (!store.action) throw new HttpError(503, "Workspace controls are unavailable.");
-        if (store.snapshot().busy || store.snapshot().question) throw new HttpError(409, "Answer the pending question, wait for the run, or cancel it first.");
+        if ((store.snapshot().writerBusy ?? store.snapshot().busy) || store.snapshot().question) throw new HttpError(409, "Answer the pending question, wait for the run, or cancel it first.");
         store.action(value.action as WorkspaceAction, requestChat(value));
         json(res, 202, { queued: true });
       } else if (req.method === "POST" && url.pathname === "/feedback") {
@@ -242,9 +242,10 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         onReferenceImported?.(reference);
         json(res, 201, { reference });
       } else if (req.method === "POST" && url.pathname === "/cancel") {
-        await readJson(req);
+        const value = await readJson(req) as Record<string, unknown>;
         if (!store.cancel) throw new HttpError(503, "Cancellation is unavailable.");
-        await store.cancel();
+        const chatId = requestChat(value);
+        if (chatId === undefined) await store.cancel(); else await store.cancel(chatId);
         json(res, 200, { cancelled: true });
       } else if (req.method === "POST" && url.pathname === "/restore") {
         await readJson(req);

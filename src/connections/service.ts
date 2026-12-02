@@ -1,3 +1,4 @@
+import { assertProjectMutation } from "../runs/context.ts";
 import { SupabaseMigrations, type SqlReview } from "./migrations.ts";
 import { ProviderLogin, cloudJson, type CloudProject } from "./authorization.ts";
 import { randomBytes } from "node:crypto";
@@ -337,7 +338,8 @@ export class ProjectConnections {
   }
 
   // Apply only reviewed SQL to the explicitly selected saved Supabase target.
-  applyMigration(environment: TargetEnvironment, signal?: AbortSignal) {
+  async applyMigration(environment: TargetEnvironment, signal?: AbortSignal) {
+    assertProjectMutation(this.o.projectDir);
     return this.migrations.apply(connectionEnvironment(environment), signal);
   }
 
@@ -353,6 +355,7 @@ export class ProjectConnections {
 
   // Run UI, CLI and agent deployment requests through the same verified-artifact service.
   async deployment(action: DeploymentAction, fromAgent = false, signal?: AbortSignal) {
+    if (action !== "status") assertProjectMutation(this.o.projectDir);
     signal?.throwIfAborted();
     this.o.authorize();
     const target = this.target();

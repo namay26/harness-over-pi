@@ -72,12 +72,12 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
   const before = state.stage;
   if (!resume) {
     const previous = loadSpec(deps.dir);
-    const baseline = sourceBaseline(deps.dir);
+    const baseline = execution?.readOnly ? undefined : sourceBaseline(deps.dir);
     const verified = state.stage === "done" && !!previous && !!baseline && !!state.verifiedSource
       && JSON.stringify(baseline) === JSON.stringify(state.verifiedSource)
       && previous.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
     const baseTask = classifyTask(text, previous, undefined, verified);
-    const task = deps.selectTask?.(baseTask) ?? baseTask;
+    const task = execution?.readOnly ? baseTask : deps.selectTask?.(baseTask) ?? baseTask;
     if (task.route === "discussion") {
       route(deps, state, task, false);
       const turn = await runStep(deps.dir, `discussion:${execution?.id ?? state.messages.length}`, () => deps.agents.spec({ messages: [...state.messages, text], previous, mode: "discussion" }));
@@ -85,6 +85,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
       deps.ui.say(turn.reply);
       return;
     }
+    if (execution?.readOnly) throw new Error("This request needs the serialized implementation queue.");
     task.sourceBaseline = baseline;
     route(deps, state, task);
   } else if (state.task) route(deps, state, state.task, false);

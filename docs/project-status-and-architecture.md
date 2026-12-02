@@ -8,7 +8,7 @@ The core build workflow, Supabase/Vercel Connections panel and registered host t
 
 ## Chats and memory
 
-Multiple chats share one project's application source, approved requirements, preview and cloud connections. The sidebar scopes conversation, drafts, runs and approvals to a chat. One project worker serializes execution; switching chats does not interrupt work. Existing history migrates into the original chat. Global/project preferences are explicit user memory stored outside generated workspaces; learned guidance remains subject to its independent evaluation gate. Structured chat checkpoints are saved after attempts and before Pi compaction, and bounded context is retrieved before each agent prompt. See [implementation and limitations](chats-and-memory.md).
+Multiple chats share one project's application source, approved requirements, preview and cloud connections. The sidebar scopes conversation, drafts, runs and approvals to a chat. One project worker serializes project changes and permits up to two read-only conversations in other chats. Each chat remains ordered; switching chats does not interrupt work. Existing history migrates into the original chat. Global/project preferences are explicit user memory stored outside generated workspaces; learned guidance remains subject to its independent evaluation gate. Structured chat checkpoints are saved after attempts and before Pi compaction, and bounded context is retrieved before each agent prompt. See [implementation and limitations](chats-and-memory.md).
 
 ## How close we are to Lovable
 
