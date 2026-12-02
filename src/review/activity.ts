@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { basename } from "node:path";
 import type { Interaction } from "./interactions.ts";
 import type { Result, Spec, Stage } from "../types.ts";
-import { readJson, loadState, loadSpec, loadDraft } from "../state.ts";
+import { readJson, loadState, loadSpec, loadDraft, loadCheckpoints } from "../state.ts";
 import { RunStore, type Lease } from "../runs/store.ts";
 import { executionFor } from "../runs/context.ts";
 
@@ -27,7 +27,7 @@ export interface ReviewSnapshot {
   project?: string;
   conversation?: { id: string; role: "user" | "assistant" | "system"; text: string; at: string }[];
   question?: Interaction;
-  task?: { stage: Stage; route?: string; results: Result[]; spec?: Spec | null };
+  task?: { stage: Stage; route?: string; results: Result[]; spec?: Spec | null; planSteps?: { id: string; objective: string; status: string; revision?: string; attempts: number; durationMs: number; evidence?: string }[] };
   runs?: { id: string; status: string; message: string }[];
   deployment?: { configured: boolean; provider?: string; url?: string; stage?: string };
   events: ReviewEvent[];
@@ -85,7 +85,12 @@ export class ProjectActivity implements ReviewStore {
       if (this.onDeploymentState) deployment = this.onDeploymentState();
     } catch {}
     return structuredClone({ ...this.state, project: basename(this.dir), deployment,
-      task: { stage: state.stage, route: state.task?.route, results: state.results, spec: state.stage === "approval" ? loadDraft(this.dir) : loadSpec(this.dir) },
+      task: { stage: state.stage, route: state.task?.route, results: state.results,
+        planSteps: loadCheckpoints(this.dir)?.steps.map(step => ({ id: step.plan.id, objective: step.plan.objective,
+          status: step.status, revision: step.revision, attempts: step.attempts.length,
+          durationMs: step.attempts.reduce((total, attempt) => total + attempt.durationMs, 0),
+          evidence: step.attempts.at(-1)?.checks.filter(check => check.status === "fail").map(check => `${check.name}: ${check.evidence}`).join("\n").slice(-2000) })),
+        spec: state.stage === "approval" ? loadDraft(this.dir) : loadSpec(this.dir) },
       runs: this.runs.listRuns(20).map(({ id, status, message }) => ({ id, status, message: message.slice(0, 4000) })),
       feedback: this.runs.pending().filter((run) => run.source === "feedback" && run.status === "queued")
         .map((run) => ({ id: run.id, text: run.message, revision: run.revision })) });

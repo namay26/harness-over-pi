@@ -32,6 +32,11 @@ describe("containerBash", () => {
   });
 });
 
+// Simulate a builder declaring its completed working slice through the real tool.
+async function completeStep(options: RoleSessionOptions) {
+  await options.customTools.find(tool => tool.name === "complete_step")!.execute("step", { step_id: "S1", summary: "Implemented habit tracking" }, undefined, undefined, {} as never);
+}
+
 /** A fake model that optionally writes a source file on each run. */
 function builderWith(writes: boolean[]) {
   const dir = projectDir();
@@ -50,6 +55,7 @@ function builderWith(writes: boolean[]) {
         async run(prompt) {
           prompts.push(prompt);
           if (writes.shift()) writeFileSync(join(dir, "app", "src", "page.tsx"), `v${prompts.length}`);
+          await completeStep(o);
         },
       };
     },
@@ -74,9 +80,51 @@ describe("builder agent", () => {
     const b = builderWith([true]);
     await b.build({ spec: spec(), failure: null, changes: null });
     expect(b.options()).toMatchObject({ role: "builder", root: join(b.dir, "app"), resume: true });
-    expect(b.options().tools).toEqual(["read", "write", "edit", "bash", "app_logs"]);
+    expect(b.options().tools).toEqual(["read", "write", "edit", "bash", "app_logs", "complete_step"]);
     expect(b.prompts[0]).toContain("check off a habit");
   });
+  it("advances checkpoints through one persistent session and refuses unchecked completion", async () => {
+    const dir = projectDir();
+    mkdirSync(join(dir, "app"), { recursive: true });
+    let sessions = 0;
+    const prompts: string[] = [];
+    const build = createBuilderAgent({
+      projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50), exec: async () => ({ code: 0, output: "" }),
+      createSession: async o => {
+        sessions++;
+        return { sessionFile: undefined, dispose() {}, lastText: () => "done", async run(prompt) {
+          prompts.push(prompt);
+          const id = `S${prompts.length}`;
+          writeFileSync(join(dir, "app", "page.tsx"), id);
+          const result = await o.customTools.find(tool => tool.name === "complete_step")!.execute("step", { step_id: id, summary: "Completed slice" }, undefined, undefined, {} as never);
+          expect(result.terminate).toBe(true);
+        } };
+      },
+    });
+    const planned = spec([], { steps: [
+      { id: "S1", objective: "First", deliverableIds: ["D1"], dependsOn: [], expectedBehavior: "First behavior", check: "code" },
+      { id: "S2", objective: "Second", deliverableIds: ["D1"], dependsOn: ["S1"], expectedBehavior: "Second behavior", check: "behavior" },
+    ] });
+    await build({ spec: planned, failure: null, changes: null });
+    expect(sessions).toBe(1);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Implement only checkpoint S2");
+  });
+
+  it("does not return success when the builder ignores checkpoint tools", async () => {
+    const dir = projectDir();
+    mkdirSync(join(dir, "app"), { recursive: true });
+    let runs = 0;
+    const build = createBuilderAgent({
+      projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50), exec: async () => ({ code: 0, output: "" }),
+      createSession: async () => ({ sessionFile: undefined, dispose() {}, lastText: () => "done", async run() {
+        writeFileSync(join(dir, "app", "page.tsx"), `change ${++runs}`);
+      } }),
+    });
+    await expect(build({ spec: spec(), failure: null, changes: null })).rejects.toThrow("checkpoints incomplete");
+    expect(runs).toBe(2);
+  });
+
   it("includes the starter files so the model need not read them", async () => {
     const b = builderWith([true]);
     await b.build({ spec: spec(), failure: null, changes: null });
@@ -97,11 +145,11 @@ describe("builder agent", () => {
     const build = createBuilderAgent({
       projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
       exec: async () => ({ code: 0, output: "" }),
-      createSession: async () => ({
+      createSession: async (o) => ({
         sessionFile: undefined, dispose() {}, lastText: () => "",
         async run(prompt) {
           prompts.push(prompt);
-          if (!interrupt) return;
+          if (!interrupt) { await completeStep(o); return; }
           writeFileSync(join(dir, "app", "src", "page.tsx"), "built");
           throw new Error("request limit");
         },
@@ -127,12 +175,13 @@ describe("builder agent", () => {
     const build = createBuilderAgent({
       projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
       exec: async () => ({ code: 0, output: "" }),
-      createSession: async () => ({
+      createSession: async (o) => ({
         sessionFile: undefined, dispose() {}, lastText: () => "",
         async run(prompt) {
           prompts.push(prompt);
           writeFileSync(join(dir, "app", "src", "page.tsx"), `v${prompts.length}`);
           if (interrupt) throw new Error("request limit");
+          await completeStep(o);
         },
       }),
     });
@@ -166,9 +215,9 @@ describe("builder agent", () => {
     const build = createBuilderAgent({
       projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
       exec: async () => ({ code: 0, output: "" }),
-      createSession: async () => ({
+      createSession: async (o) => ({
         sessionFile: undefined, dispose() {}, lastText: () => "",
-        async run() { writeFileSync(join(dir, "app", writes[runs++]!), "x"); },
+        async run() { writeFileSync(join(dir, "app", writes[runs++]!), "x"); await completeStep(o); },
       }),
     });
     await build({ spec: spec(), failure: "boom", changes: null });

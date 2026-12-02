@@ -16,7 +16,7 @@ The project focuses on two problems:
 1. **Spec.** One agent drafts a spec from your message. Each deliverable has a check that can be done in a browser. Anything the agent filled in is marked as assumed.
 2. **Questions.** It asks only where your words leave two likely readings that would be built differently. There are at most 3 questions, each with a default.
 3. **Approval.** You approve the draft or type a correction. Nothing is built before approval.
-4. **Build.** A second agent writes the app inside a Docker sandbox.
+4. **Build.** A second agent writes the app inside a Docker sandbox, following ordered plan steps in one persistent session. Each `complete_step` call waits for harness checks before the next step is unlocked. See [builder checkpoints](docs/checkpoints.md).
 5. **Checks.** Plain code installs packages, applies the database schema, checks types, builds the app and loads the home page. Failures go back to the builder, up to 3 times.
 6. **Verification.** A third agent, which cannot change the app, writes a browser test for each deliverable. TypeScript runs the tests and records each one as pass, fail or untested. Tests run against their own copy of the app, and each test file starts with empty tables, so your preview data is untouched. Failures go back to the builder. If triage changes a test, a separate read-only reviewer must accept the rewrite against the approved requirement before its result counts. Original tests and results remain archived.
 7. **Preview.** The app runs at http://localhost:3000.

@@ -100,25 +100,28 @@ function discardRuleBreakers(e2eDir: string, results: Result[]): Result[] {
 }
 
 /** Runs one test file against empty tables, so what one test saves cannot fail another. */
-async function runTestFile(dir: string, file: string, exec: typeof compose): Promise<Report> {
+async function runTestFile(dir: string, file: string, exec: typeof compose, ids?: string[]): Promise<Report> {
   const reportFile = join(dir, "e2e", "results.json");
   rmSync(reportFile, { force: true });
   await emptyTestTables(dir, exec);
   const { output } = await exec(
-    dir, ["run", "--rm", "-T", "e2e", "npx", "--no-install", "playwright", "test", file], { timeoutMs: 900_000 });
+    dir, ["run", "--rm", "-T", "e2e", "npx", "--no-install", "playwright", "test", file, ...(ids ? ["--grep", `\\[(?:${ids.join("|")})\\]`] : [])], { timeoutMs: 900_000 });
   if (!existsSync(reportFile)) throw new Error(`The tests did not produce a report:\n${output.slice(-2000)}`);
   return JSON.parse(readFileSync(reportFile, "utf8")) as Report;
 }
 
 /** Runs the saved tests; TypeScript, not the verifier, decides what passed. */
-export async function runTests(dir: string, spec: Spec, exec = compose): Promise<Result[]> {
+export async function runTests(dir: string, spec: Spec, exec = compose, options: { ids?: string[] } = {}): Promise<Result[]> {
+  const ids = options.ids;
+  if (ids?.some(id => !/^D[1-9]\d*$/.test(id))) throw new Error("Invalid deliverable test ID.");
+  if (ids) spec = { ...spec, deliverables: spec.deliverables.filter(d => ids.includes(d.id)) };
   const e2eDir = join(dir, "e2e");
   rmSync(join(e2eDir, "results.json"), { force: true });
   await ensureTestPackages(dir, exec);
   await resetTestApp(dir, exec);
   const reports: Report[] = [];
-  for (const { name } of testSources(e2eDir).filter((source) => source.isTest)) {
-    reports.push(await runTestFile(dir, name, exec));
+  for (const { name } of testSources(e2eDir).filter((source) => source.isTest && (!ids || ids.some(id => source.body.includes(`[${id}]`))))) {
+    reports.push(await runTestFile(dir, name, exec, ids));
   }
   const merged = { suites: reports.flatMap((r) => r.suites), errors: reports.flatMap((r) => r.errors ?? []) };
   return discardRuleBreakers(e2eDir, toResults(merged, spec));

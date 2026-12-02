@@ -23,10 +23,20 @@ export interface Deliverable {
   sources?: { referenceId: string; locator: string; quote?: string }[];
 }
 
+export interface PlanStep {
+  id: string;
+  objective: string;
+  deliverableIds: string[];
+  dependsOn: string[];
+  expectedBehavior: string;
+  check: "code" | "behavior" | "schema" | "dependencies";
+}
+
 export interface Spec {
   idea: string;
   areas: Area[];
   deliverables: Deliverable[];
+  steps?: PlanStep[];
   notBuilding: string[];
   constraints: string[];
   needsAccounts: boolean;

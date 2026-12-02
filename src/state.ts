@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { CheckpointState } from "./checkpoints/types.ts";
 import type { Spec, State } from "./types.ts";
 import { RunStore, type Lease } from "./runs/store.ts";
 import { assertExecution } from "./runs/context.ts";
@@ -58,3 +59,7 @@ export const saveSpec = (dir: string, spec: Spec) => { value(dir, "spec", specFi
 /** A draft waiting for approval. spec.json only ever holds what the user approved. */
 export const loadDraft = (dir: string) => value<Spec>(dir, "draft", draftFile(dir));
 export const saveDraft = (dir: string, spec: Spec) => { value(dir, "draft", draftFile(dir), spec); };
+
+// Persist builder checkpoints through the same fenced connection as pipeline state.
+export const loadCheckpoints = (dir: string) => value<CheckpointState>(dir, "checkpoints", join(dir, ".builder", "checkpoints.json"));
+export const saveCheckpoints = (dir: string, checkpoints: CheckpointState) => { value(dir, "checkpoints", join(dir, ".builder", "checkpoints.json"), checkpoints); };

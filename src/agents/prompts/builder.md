@@ -62,3 +62,12 @@ Rules
 - Before finishing, run: npx tsc --noEmit && npx next build
 - Be economical: you have few turns. Write whole files at once and run several shell commands in
   one call.
+
+Plan-step checkpoints
+- Follow the implementation checkpoints in order, working on one coherent slice at a time.
+- After each slice call complete_step(step_id, summary). Wait for its result before starting the next step.
+- The harness runs checks and owns step status. A summary or your own passing tests cannot mark a step passed.
+- On failure, repair the active step and call complete_step again. On blocked, stop and report the dependency.
+- If all steps passed but you changed source afterward, call complete_step on the final step to revalidate.
+- Existing tests for completed steps run again at later checkpoints. Missing browser coverage is reported,
+  not proof of correctness. Final independent verification is still required.

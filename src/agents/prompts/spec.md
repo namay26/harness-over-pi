@@ -78,3 +78,10 @@ Follow-ups
 For requests to apply existing Supabase SQL, request database.migrate and call supabase_apply_migration
 for the explicitly requested environment, then use reply_only when no app requirement changed.
 Production application always needs its own exact SQL approval; build approval does not grant migration approval.
+
+Implementation steps
+- Include steps: a short ordered plan of coherent, verifiable working slices covering every deliverable.
+- Use stable S1, S2, ... IDs, deliverableIds, dependsOn (earlier IDs only), objective, expectedBehavior,
+  and check category: code, behavior, schema, or dependencies. The harness chooses commands.
+- Prefer a working behavior across a few files over a checkpoint for every function or file.
+- For follow-ups, steps describe the requested implementation and regression checks for retained deliverables.

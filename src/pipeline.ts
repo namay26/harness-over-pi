@@ -1,4 +1,5 @@
 // TypeScript owns the stages. Agents only draft and build.
+import { describeSteps } from "./spec/steps.ts";
 import type { Agents, UI, SpecTurn } from "./agents/types.ts";
 import { diffSpec, isUnchanged, renderChanges, type SpecDiff } from "./spec/diff.ts";
 import { pickQuestions } from "./spec/questions.ts";
@@ -46,6 +47,8 @@ export function renderSpec(spec: Spec): string {
       `      check: ${d.check}`,
       ...(d.sources ?? []).map((source) => `      source: ${source.referenceId} / ${source.locator}${source.quote ? ` / ${JSON.stringify(source.quote)}` : ""}`),
     ]),
+    "",
+    describeSteps(spec),
     "",
     "How I read it:",
     ...spec.areas.map((a) => `  ${a.area}: ${a.guess}`),
@@ -153,7 +156,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     saveDraft(deps.dir, spec);
     state.stage = "approval";
     saveState(deps.dir, state);
-    deps.ui.say(diff ? `Proposed changes to the existing app:\n${renderChanges(diff)}` : renderSpec(spec));
+    deps.ui.say(diff ? `Proposed changes to the existing app:\n${renderChanges(diff)}${spec.steps ? `\n\n${describeSteps(spec)}` : ""}` : renderSpec(spec));
 
     const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes", "approval")).trim();
     if (["no", "n"].includes(answer.toLowerCase())) {

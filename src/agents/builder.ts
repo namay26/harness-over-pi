@@ -12,6 +12,8 @@ import { createRoleSession } from "./session.ts";
 import { appLogsTool, describeSpec, fileBlocks } from "./shared.ts";
 import type { Agents } from "./types.ts";
 import { ReferenceStore, referenceContext } from "../references/store.ts";
+import { createCheckpoints } from "../checkpoints/controller.ts";
+import { runCheckpointChecks } from "../checkpoints/runner.ts";
 import { ensureTestPackages } from "../verify/runner.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/builder.md", import.meta.url), "utf8");
@@ -68,19 +70,34 @@ export function createBuilderAgent(o: {
       onScreenshot: o.onScreenshot,
     });
 
+    const checkpoints = createCheckpoints({
+      projectDir: o.projectDir, spec, changes, repair: !!failure,
+      check: input => runCheckpointChecks(o.projectDir, input, exec), onProgress: o.onTool,
+    });
     const session = await (o.createSession ?? createRoleSession)({
       role: "builder", projectDir: o.projectDir, root: appDir, containerRoot: "/app", systemPrompt: PROMPT,
-      tools: ["read", "write", "edit", "bash", "app_logs"], customTools: [bash, appLogs, ...browser, ...o.preview?.tools() ?? []],
+      tools: ["read", "write", "edit", "bash", "app_logs", "complete_step"], customTools: [bash, appLogs, checkpoints.tool, ...browser, ...o.preview?.tools() ?? []],
       resume: true, budget: o.budget, onTool: o.onTool, onEvent: o.onEvent,
     });
     /** Runs a task and insists that it changes the app, so "done" is never just a claim. */
     const mustChange = async (task: string, before: string) => {
       const referenceIds = [...new Set(spec.deliverables.flatMap((deliverable) => deliverable.sources?.map((source) => source.referenceId) ?? []))];
       const context = referenceContext(new ReferenceStore(o.projectDir), `${spec.idea}\n${changes ?? ""}`, referenceIds);
-      await session.run(`${task}\n\n${context}`);
-      if (appHash() !== before) return;
-      await session.run("You have not changed any file. Make the change now using the write and edit tools.");
-      if (appHash() === before) throw new Error("The builder finished without changing the app. Try again or change the model.");
+      await session.run(`${task}\n\n${context}\n\nImplement only the active checkpoint, then call complete_step. Checkpoint progress: ${JSON.stringify(checkpoints.status())}`);
+      const reminders = new Set<string>();
+      while (!checkpoints.complete()) {
+        const progress = checkpoints.status();
+        if (progress.steps.some(step => step.status === "blocked")) break;
+        const id = progress.next_step ?? progress.steps.at(-1)!.id;
+        if (reminders.has(id)) break;
+        reminders.add(id);
+        await session.run(`Implement only checkpoint ${id}, repair any reported failure, then call complete_step. If all steps passed but source changed, revalidate the final step. Progress: ${JSON.stringify(progress)}`);
+      }
+      if (appHash() === before) {
+        await session.run("You have not changed any file. Make the change now using the write and edit tools, then call complete_step for the active or final step.");
+        if (appHash() === before) throw new Error("The builder finished without changing the app. Try again or change the model.");
+      }
+      if (!checkpoints.complete()) throw new Error(`Builder checkpoints incomplete; resolve failures and continue. ${JSON.stringify(checkpoints.status())}`);
     };
 
     try {

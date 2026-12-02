@@ -1,4 +1,5 @@
 import type { Area, Spec } from "../types.ts";
+import { validateSteps } from "./steps.ts";
 import { AREA_NAMES } from "./schema.ts";
 
 const MAX_QUESTIONS = 3;
@@ -31,5 +32,6 @@ export function validateSpec(spec: Spec, previous?: Spec): string[] {
     const old = previous?.deliverables.find((p) => p.id === d.id);
     if (old && old.does !== d.does) problems.push(`${d.id} was "${old.does}"; give a different deliverable a new id`);
   }
+  problems.push(...validateSteps(spec));
   return problems;
 }
