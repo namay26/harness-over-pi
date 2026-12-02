@@ -1,3 +1,4 @@
+import { preferenceCommand } from "./memory/commands.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -72,10 +73,12 @@ try {
       activity.addMessage("assistant", text);
     },
     async ask(question, fallback, kind = "question") {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot open workflow approvals.");
       if (!webOnly) process.stdout.write(`\n${question}\n[Enter = ${fallback}] > `);
       return interactions.ask({ text: question, fallback, kind, signal: executionFor(dir)?.signal });
     },
     async confirm(text) {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot authorize project changes.");
       if (!webOnly) process.stdout.write(`\n${text} [yes/no] > `);
       return (await interactions.ask({ text, fallback: "no", kind: "confirmation", signal: executionFor(dir)?.signal })).trim().toLowerCase() === "yes";
     },
@@ -86,6 +89,7 @@ try {
     authorize: () => { worker.assert(); executionFor(dir)?.signal.throwIfAborted(); },
     onDeployment: (result) => activity.publish({ type: "deployment.updated", message: JSON.stringify(result) }),
     confirm: async (text, signal, review) => {
+      if (executionFor(dir)?.readOnly) throw new Error("Read-only discussions cannot authorize cloud changes.");
       if (!webOnly) process.stdout.write(`\n${text}\n${review ? review.sql + "\n" : ""}[yes/no] > `);
       const execution = executionFor(dir)?.signal;
       const combined = signal && execution ? AbortSignal.any([signal, execution]) : signal ?? execution;
@@ -113,7 +117,10 @@ try {
     activity.setScreenshot({ url: `/screenshots/${name}`, revision, role });
   };
   const agents: Agents = {
-    spec: createSpecAgent({ projectDir: dir, budget, onEvent }),
+    spec: createSpecAgent({ projectDir: dir, budget, onEvent, onMemory: result => {
+      if (result.saved || result.error) activity.publish({ type: result.error ? "memory.capture.failed" : "memory.saved",
+        role: "spec", message: result.error ?? `Saved ${result.saved} general user preference(s).` });
+    } }),
     build: createBuilderAgent({ projectDir: dir, budget, onTool, onEvent, preview, onScreenshot }),
     ...createVerifierAgent({ projectDir: dir, budget, onTool, onEvent, onScreenshot,
       revision: () => captureSource(join(dir, "app")).revision }),
@@ -138,6 +145,10 @@ try {
         writeSupabaseRuntime(dir);
         for (const environment of ["development", "test", "production"] as const) console.log(`${environment}: ${configured[environment].url}, schema acknowledged: ${configured[environment].schemaHash === supabaseSchemaHash(dir)}`);
         console.log("Test-only setup SQL: .builder/runtime/supabase-test-reset.sql. Apply only to the disposable test project.");
+        return;
+      }
+      if (/^\/preferences(?:\s|$)/.test(message.trim())) {
+        ui.say(JSON.stringify(preferenceCommand(dir, message.trim().split(/\s+/).slice(1)), null, 2));
         return;
       }
       if (/^\/learning(?:\s|$)/.test(message.trim())) {
@@ -203,6 +214,7 @@ try {
       const input = context.resuming && loadState(dir).runId === context.id ? "continue" : message;
       await handleMessage({
         dir, agents, ui, tests, prepare: (dir, spec) => prepareBackend(dir, spec, (note) => ui.say(note)), selectTask: (task) => learning.select(task),
+        prepareEnvironment: (environment) => connections.prepareEnvironment(environment, context.signal),
         checks: async (project, mode) => {
           await preview.refresh().catch(() => {});
           const checked = await runBasicChecks(project, undefined, undefined, { mode });
@@ -221,24 +233,24 @@ try {
       ui.say(`Error: ${detail}`);
       throw error;
     } finally {
-      if (!context.signal.aborted && context.task?.route !== "discussion" && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
+      if (!context.readOnly && !context.signal.aborted && context.task?.route !== "discussion" && !message.trim().startsWith("/") && loadState(dir).specVersion > 0) await preview.refresh().catch(() => {});
       console.log(`\n(${used()})\n> `);
     }
   }
 
   const queue = new ProjectQueue(activity, execute, {
-    worker, projectDir: dir, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); },
+    worker, projectDir: dir, executeReadOnly: execute, cleanup: async () => { await preview.quiesce(); await stopExecutionContainers(dir); },
     onFinished: (run, context, status, error) => {
       if (!context.task && run.message.trim().startsWith("/")) return;
       finishOutcome(store, worker.token(), run, context, status, error);
-      const promoted = learning.refresh();
+      const promoted = context.readOnly ? undefined : learning.refresh();
       if (promoted) activity.publish({ type: "policy.promoted", message: `${promoted.id}: visual=${promoted.visualRoute}. Held-out routing replay passed; live quality is not measured.` });
     },
   });
-  activity.onAction = (action) => queue.enqueue(action === "continue" ? "continue" : `/${action}`);
+  activity.onAction = (action, chatId) => queue.enqueue(action === "continue" ? "continue" : `/${action}`, chatId);
   shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); unbindConnections(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
+  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /preferences, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 

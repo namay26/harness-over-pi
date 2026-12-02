@@ -34,6 +34,14 @@ describe("adaptive orchestration policy", () => {
     expect(classifyTask("Do something useful", first, first, true).route).toBe("feature");
   });
 
+  it.each(["hi i am namay", "Hello, I'm Namay", "hey, I’m new here", "Hello! How are you?", "Feedback:\nhi i am namay"])("keeps the greeting %s read-only", message => {
+    expect(classifyTask(message, null)).toMatchObject({ route: "discussion", checks: "none" });
+  });
+
+  it.each(["Hi, build a library app", "Hello, I need a library management system", "Hey, can you deploy my app?", "Hi, add some colour", "Hello, I want a website"])("does not drop a change request after a greeting: %s", message => {
+    expect(classifyTask(message, null).route).toBe("feature");
+  });
+
   it("only selects a bounded visual route on a verified baseline", () => {
     expect(classifyTask("Change the background color to blue", first, visual, true)).toMatchObject({ route: "small-change", checks: "visual", affectedIds: ["D1"] });
     expect(classifyTask("Change the background color to blue", first, visual, false).route).toBe("feature");
@@ -62,6 +70,7 @@ describe("adaptive orchestration policy", () => {
     ["Unsupported external service Calendar", "application", "builder"],
     ["Supabase development requires an operator-reviewed migration", "environment", "operator"],
     ["Supabase is unconfigured", "environment", "operator"],
+    ["Supabase test reset failed (403) during test data cleanup", "environment", "operator"],
     ["OpenRouter provider rate limit", "provider", "retry"],
     ["Model triage stopped without a diagnosis or test correction", "provider", "retry"],
     ["TypeError: total is undefined", "application", "builder"],
@@ -86,6 +95,23 @@ describe("orchestration pipeline integration", () => {
     expect(ui.asked).toEqual([]);
     expect(events).toContain("task.routed");
     expect(loadSpec(dir)).toBe(null);
+  });
+
+  it("answers an introduction with no planning questions or application work", async () => {
+    const dir = projectDir();
+    const fake = fakeAgents([{ reply: "Hi Namay! What would you like to explore?" }]);
+    const ui = fakeUI(); const checks = fakeChecks(); const tests = fakeTests();
+    await handleMessage({ dir, agents: fake.agents, ui: ui.ui, checks: checks.checks, tests }, "hi i am namay");
+    expect(fake.specCalls[0]).toMatchObject({ mode: "discussion" });
+    expect(ui.asked).toEqual([]); expect(fake.builds()).toBe(0); expect(checks.runs()).toBe(0); expect(tests.runs()).toBe(0);
+    expect(loadSpec(dir)).toBeNull(); expect(ui.said).toContain("Hi Namay! What would you like to explore?");
+  });
+
+  it("accepts a conversational reply before an app exists on an uncertain route", async () => {
+    const dir = projectDir(); const fake = fakeAgents([{ reply: "Tell me a little more about what you need." }]); const ui = fakeUI();
+    await handleMessage({ dir, agents: fake.agents, ui: ui.ui, checks: fakeChecks().checks, tests: fakeTests() }, "I could use some help");
+    expect(ui.asked).toEqual([]); expect(fake.builds()).toBe(0); expect(loadSpec(dir)).toBeNull();
+    expect(ui.said).toContain("Tell me a little more about what you need.");
   });
 
   it("uses the small-change path for CSS edits while retaining full browser verification", async () => {

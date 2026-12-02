@@ -1,10 +1,14 @@
 # Pi Harness Project Status and Architecture
 
-Updated 30 November 2026, including the Connections UI and host-tool MVP.
+Updated 2 December 2026, including builder checkpoints, multiple chats and shared user preferences.
 
 The project is a local Lovable-style application builder controlled by a TypeScript harness over Pi. A user describes an app, reviews a plan, approves construction, watches a preview, and reviews browser verification results. The harness manages execution, permissions, recovery and deployment; the coding agents supply plans, application code and tests.
 
 The core build workflow, Supabase/Vercel Connections panel and registered host tools are implemented. Users can save existing provider credentials locally, test access, review Supabase SQL and authorize deployment of a verified artifact. Reviewed Supabase migrations now run through a host tool after exact SQL/target approval. Live cloud validation and complete real-model build reliability remain unfinished.
+
+## Chats and memory
+
+Multiple chats share one project's application source, approved requirements, preview and cloud connections. The sidebar scopes conversation, drafts, runs and approvals to a chat. One project worker serializes project changes and permits up to two read-only conversations in other chats. Each chat remains ordered; switching chats does not interrupt work. Existing history migrates into the original chat. Global/project preferences are explicit user memory stored outside generated workspaces; learned guidance remains subject to its independent evaluation gate. Structured chat checkpoints are saved after attempts and before Pi compaction, and bounded context is retrieved before each agent prompt. See [implementation and limitations](chats-and-memory.md).
 
 ## How close we are to Lovable
 
@@ -124,7 +128,7 @@ Custom environment configuration lives in the project's `.builder/runtime/develo
 
 ### Supabase connection
 
-Use Connections to save three distinct hosted project origins and public keys. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually and acknowledge its exact source hash, or ask the agent to apply pending migrations using the saved host migration token. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
+Use Connections to save development, disposable test and production targets. Development and production may share a project; test must remain separate. The Use development project for production action copies settings host-side without exposing credentials. The disposable test project additionally needs an administrative key and marker-bound reset helper. Review generated application SQL in Connections, apply it manually and acknowledge its exact source hash, or ask the agent to apply pending migrations using the saved host migration token. A changed connection or SQL invalidates an outstanding acknowledgement. Legacy `.builder/supabase.json` remains supported.
 
 Saving and testing access does not establish schema readiness or provision a new project. The migration tool acknowledges schema only after successful provider application. A project ID alone supplies neither authorization nor runtime configuration. Details are in [Supabase and Vercel setup](supabase-vercel.md).
 
@@ -182,11 +186,11 @@ Remaining priorities:
 1. Run a disposable real Supabase application through signup, ownership, uploads, Vercel promotion, a follow-up change and rollback. Current provider tests use mocked transport.
 2. Improve complete model-driven build/test reliability on representative requests, measuring repair rounds and manual interventions.
 3. Exercise migration recovery with real accounts, then consider separate candidate deployment/promotion tools.
-4. Add provider-account OAuth and provisioning only when needed. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
+4. Local one-time provider login and project selection are implemented; see [provider login](provider-login.md). Dedicated hosted OAuth integrations and project provisioning remain future work. General connectors, voice and a marketplace remain deferred. Custom Postgres connection setup remains file-based.
 
 `supabase_apply_migration` reads bounded source SQL from the project, presents full SQL in the browser approval, and uses the selected environment's private Management API token. It applies only new files in order; applied files cannot be edited or removed. The test helper is included only for the disposable test target. Successful provider application automatically acknowledges the schema. Pending intent is durable; uncertain results block automatic replay until the operator inspects remote state and reconciles through manual acknowledgement. There is no automatic SQL rollback or remote drift audit. See the [migration setup and recovery guide](supabase-vercel.md).
 
-The current Supabase workflow still requires all three distinct environments, a disposable test administrator key and a reset helper installed manually or through reviewed migration application. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
+The current Supabase workflow still requires three configured environment targets with a separate disposable test project, a disposable test administrator key and a reset helper installed manually or through reviewed migration application. Schema acknowledgement is an operator assertion, not a remote drift audit. Vercel production variables and automatic-domain-assignment settings must still be configured through its dashboard.
 
 ## Connection and tool architecture
 
@@ -229,11 +233,11 @@ sequenceDiagram
 
 ## Validation and remaining limits
 
-The latest code baseline passes **603 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
+The latest code baseline passes **614 automated tests**, TypeScript and diff checks. These cover unit/integration behavior, including fake provider transports. Real Chromium checks exercised the workspace and an embedded Docker preview. Additional isolated UI checks cover centered chat, inline tool lifecycle traces, collapse state, automatic right-panel preview, manual panel visibility, draft preservation, SQL approval and desktop/mobile layouts. A generated task app version passed direct task creation, completion and reload checks. A real Docker smoke check confirmed separate custom development/test database URLs and startup without managed Postgres.
 
 The recent complete agent-driven build/verification/follow-up demonstration remains incomplete: the free-model run produced faulty tests, repeated repairs and interrupted attempts. The latest runtime changes are not evidence of a completed live Supabase/Vercel release. Cloud account setup, signup/storage ownership, promotion and rollback still need live validation. A real Chromium smoke test covered connection forms, validation, SQL acknowledgement, persistence, credential clearing, declined/approved registered deployment calls and displayed deployment URL using mocked cloud transport. Natural-language tool selection has not been validated with a live model.
 
-Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, provider-account OAuth, advanced migration recovery, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
+Other remaining limits are the configured Next.js/npm/Docker runtime, custom-backend test reset support, external-origin browser/OAuth testing, dedicated hosted OAuth integrations, advanced migration recovery, and complete deployment readiness communication. The harness is a local engineering MVP, not a hosted multi-tenant platform. Its learning layer cannot change permissions or claim success without verification.
 
 ## Code map
 

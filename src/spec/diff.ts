@@ -32,7 +32,13 @@ export const isUnchanged = (diff: SpecDiff) => Object.values(diff).every((list) 
 
 export function renderChanges(diff: SpecDiff): string {
   const lines = [
-    ...(["added", "changed", "removed"] as const).flatMap((kind) => diff[kind].map((d) => `  ${kind} ${d.id}: ${d.does}`)),
+    ...(["added", "changed", "removed"] as const).flatMap((kind) => diff[kind].flatMap((d) => [
+      `  ${kind} ${d.id}: ${d.does}`,
+      ...(kind === "removed" ? [] : [
+        `      check: ${d.check}`,
+        ...(d.sources ?? []).map((source) => `      source: ${source.referenceId} / ${source.locator}${source.quote ? ` / ${JSON.stringify(source.quote)}` : ""}`),
+      ]),
+    ])),
     ...diff.decisions.map((line) => `  ${line}`),
   ];
   return lines.join("\n") || "  nothing";

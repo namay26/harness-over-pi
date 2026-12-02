@@ -1,4 +1,5 @@
 // TypeScript owns the stages. Agents only draft and build.
+import { describeSteps } from "./spec/steps.ts";
 import type { Agents, UI, SpecTurn } from "./agents/types.ts";
 import { diffSpec, isUnchanged, renderChanges, type SpecDiff } from "./spec/diff.ts";
 import { pickQuestions } from "./spec/questions.ts";
@@ -24,6 +25,7 @@ export interface Deps {
   selectTask?: (task: TaskDecision) => TaskDecision;
   onEvent?: (event: Omit<ReviewEvent, "id" | "at">) => void;
   prepare?: (dir: string, spec: Spec) => Promise<void>;
+  prepareEnvironment?: (environment: "development" | "test") => Promise<void>;
   onVerified?: (spec: Spec, results: Result[], revision: string) => Promise<void>;
   tests: {
     missing(dir: string, spec: Spec): string[];
@@ -46,6 +48,8 @@ export function renderSpec(spec: Spec): string {
       ...(d.sources ?? []).map((source) => `      source: ${source.referenceId} / ${source.locator}${source.quote ? ` / ${JSON.stringify(source.quote)}` : ""}`),
     ]),
     "",
+    describeSteps(spec),
+    "",
     "How I read it:",
     ...spec.areas.map((a) => `  ${a.area}: ${a.guess}`),
     "",
@@ -63,15 +67,17 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
   const text = message.trim();
   const resume = RESUME.includes(text.toLowerCase());
 
+  const chatId = execution?.chatId ?? "main";
+  if (resume && (state.chatId ?? "main") !== chatId) throw new Error("Continue belongs to another chat. Open that chat, or send a new request here.");
   const before = state.stage;
   if (!resume) {
     const previous = loadSpec(deps.dir);
-    const baseline = sourceBaseline(deps.dir);
+    const baseline = execution?.readOnly ? undefined : sourceBaseline(deps.dir);
     const verified = state.stage === "done" && !!previous && !!baseline && !!state.verifiedSource
       && JSON.stringify(baseline) === JSON.stringify(state.verifiedSource)
       && previous.deliverables.every((item) => state.results.some((result) => result.id === item.id && result.status === "pass"));
     const baseTask = classifyTask(text, previous, undefined, verified);
-    const task = deps.selectTask?.(baseTask) ?? baseTask;
+    const task = execution?.readOnly ? baseTask : deps.selectTask?.(baseTask) ?? baseTask;
     if (task.route === "discussion") {
       route(deps, state, task, false);
       const turn = await runStep(deps.dir, `discussion:${execution?.id ?? state.messages.length}`, () => deps.agents.spec({ messages: [...state.messages, text], previous, mode: "discussion" }));
@@ -79,6 +85,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
       deps.ui.say(turn.reply);
       return;
     }
+    if (execution?.readOnly) throw new Error("This request needs the serialized implementation queue.");
     task.sourceBaseline = baseline;
     route(deps, state, task);
   } else if (state.task) route(deps, state, state.task, false);
@@ -94,6 +101,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
       return;
     }
   } else {
+    state.chatId = chatId;
     state.messages.push(text);
     state.stage = "spec";
     saveState(deps.dir, state);
@@ -128,7 +136,7 @@ async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | un
     throw error;
   }
   if (turn.spec) return withBackend(turn.spec);
-  if (!previous || !turn.reply) throw new Error("The spec agent returned no spec.");
+  if (!turn.reply) throw new Error("The spec agent returned no spec or reply.");
   if (state.task && !state.task.risks.some((risk) => ["deployment", "schema"].includes(risk))) route(deps, state, { ...state.task, route: "discussion", checks: "none", capabilityBudget: 2,
     reasons: [...state.task.reasons, "Planner answered without changing requirements."] }, false);
   deps.ui.say(turn.reply);
@@ -152,8 +160,7 @@ async function approve(deps: Deps, state: State, first: Spec, before: Stage = st
     saveDraft(deps.dir, spec);
     state.stage = "approval";
     saveState(deps.dir, state);
-    deps.ui.say(renderSpec(spec));
-    if (diff) deps.ui.say(`Changes:\n${renderChanges(diff)}`);
+    deps.ui.say(diff ? `Proposed changes to the existing app:\n${renderChanges(diff)}${spec.steps ? `\n\n${describeSteps(spec)}` : ""}` : renderSpec(spec));
 
     const answer = (await deps.ui.ask("Approve? Enter to approve, type a correction, or 'no' to stop", "yes", "approval")).trim();
     if (["no", "n"].includes(answer.toLowerCase())) {
@@ -285,6 +292,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
   if (state.task?.route === "small-change") route(deps, state, assessChanges(state.task, sourceBaseline(deps.dir)));
   deps.ui.say(state.task?.checks === "visual" ? "Running visual-change checks: types, build, preview, then full browser regression."
     : "Running checks: install, database, types, build, preview.");
+  await runStep(deps.dir, `environment:development:${state.specVersion}:${state.round}`, async () => deps.prepareEnvironment?.("development"));
   const checked = await runStep(deps.dir, `checks:${state.specVersion}:${state.round}`, () => deps.checks(deps.dir, state.task?.checks === "visual" ? "visual" : "full"));
   if (!checked.ok) {
     enter(deps, state, "checks");
@@ -292,6 +300,7 @@ async function judge(deps: Deps, state: State, spec: Spec): Promise<string | nul
     return `${checked.step} failed:\n${checked.output}`;
   }
 
+  await runStep(deps.dir, `environment:test:${state.specVersion}:${state.round}`, async () => deps.prepareEnvironment?.("test"));
   enter(deps, state, "verify");
   const candidateRevision = deps.onVerified ? checked.revision ?? captureSource(join(deps.dir, "app")).revision : "";
   state.results = await runStep(deps.dir, `verify:${state.specVersion}:${state.round}`, () => verifyDeliverables(deps, spec));

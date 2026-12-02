@@ -36,6 +36,25 @@ async function built() {
 const allPass = (s: typeof first) => s.deliverables.map((x) => ({ id: x.id, status: "pass" as const, evidence: "" }));
 
 describe("follow-up requests", () => {
+  it("presents only the colour change for approval while preserving the complete app spec", async () => {
+    const dir = await built();
+    const colour = { id: "D4", does: "Use a consistent blue colour scheme", source: "said" as const,
+      check: "Open the library and sign-in pages and see blue accents" };
+    const updated = { ...first, deliverables: [...first.deliverables, colour] };
+    const fake = fakeAgents([updated]);
+    const { ui, said } = fakeUI();
+    await handleMessage({ dir, agents: fake.agents, ui, checks: fakeChecks().checks,
+      tests: fakeTests([allPass(updated)]) }, "add some colour");
+
+    const proposal = said.find((line) => line.startsWith("Proposed changes"));
+    expect(proposal).toContain(colour.does);
+    expect(proposal).toContain(colour.check);
+    expect(proposal).not.toContain(first.deliverables[0]!.does);
+    expect(said.some((line) => line.startsWith("Idea:"))).toBe(false);
+    expect(loadSpec(dir)?.deliverables).toEqual(updated.deliverables);
+    expect(fake.buildInputs[0]!.spec.deliverables).toEqual(updated.deliverables);
+  });
+
   it("shows the changes, drops stale tests and tells the builder what changed", async () => {
     const dir = await built();
     const fake = fakeAgents([next]);
@@ -70,8 +89,10 @@ describe("follow-up requests", () => {
   it("builds the whole app, not a change, the first time", async () => {
     const dir = projectDir();
     const fake = fakeAgents([first]);
+    const { ui, said } = fakeUI();
     await handleMessage(
-      { dir, agents: fake.agents, ui: fakeUI().ui, checks: fakeChecks().checks, tests: fakeTests([allPass(first)]) }, "tracker");
+      { dir, agents: fake.agents, ui, checks: fakeChecks().checks, tests: fakeTests([allPass(first)]) }, "tracker");
     expect(fake.buildInputs[0]!.changes).toBeNull();
+    expect(said.some((line) => line.startsWith("Idea:") && line.includes(first.deliverables[0]!.does))).toBe(true);
   });
 });

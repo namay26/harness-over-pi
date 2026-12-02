@@ -5,7 +5,7 @@ const PER_MINUTE = 20;
 const WINDOW_MS = 60_000;
 
 export class BudgetExhausted extends Error {
-  constructor(detail = "Daily free-model request limit reached. It resets at midnight UTC.") {
+  constructor(detail = "Harness daily request budget reached. Increase DAILY_REQUEST_LIMIT and restart the harness, or wait until midnight UTC.") {
     super(detail);
     this.name = "BudgetExhausted";
   }

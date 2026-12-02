@@ -45,8 +45,13 @@ describe("spec agent", () => {
   it("ends the run once the spec is accepted", async () => {
     const a = agentWith([good]);
     await expect(a.run({ messages: ["tracker"], previous: null })).resolves.toEqual({ spec: good });
-    expect(a.options().tools).toEqual(["submit_spec"]);
+    expect(a.options().tools).toEqual(["submit_spec", "reply_only"]);
     expect(a.results[0]).toMatchObject({ terminate: true });
+  });
+  it("can answer an introduction before an app exists even on the default route", async () => {
+    const a = agentWith([{ reply: "Hi Namay, nice to meet you." }]);
+    await expect(a.run({ messages: ["hi i am namay"], previous: null })).resolves.toEqual({ reply: "Hi Namay, nice to meet you." });
+    expect(a.options().tools).toContain("reply_only");
   });
   it("supports read-only discussion before a spec exists", async () => {
     const a = agentWith([{ reply: "It can build a web app." }]);
@@ -63,6 +68,12 @@ describe("spec agent", () => {
     const a = agentWith([{ reply: "It tracks habits." }]);
     await expect(a.run({ messages: ["what is it?"], previous: good })).resolves.toEqual({ reply: "It tracks habits." });
     expect(a.options().tools).toEqual(["submit_spec", "reply_only"]);
+  });
+  it("highlights the latest follow-up after the approved app context", async () => {
+    const a = agentWith([good]);
+    await a.run({ messages: ["build a library", "add some colour"], previous: good });
+    expect(a.prompts[0]).toMatch(/The approved spec so far:[\s\S]*Latest user message about the existing app:\nadd some colour/);
+    expect(a.options().systemPrompt).toContain("Copy unchanged deliverables and backend");
   });
   it("never treats plain text as an answer, so a change request is not dropped", async () => {
     const a = agentWith([]);

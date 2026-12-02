@@ -97,6 +97,18 @@ describe("approved Supabase migrations", () => {
     expect(p.request).toHaveBeenCalledTimes(2);
   });
 
+  it("warns that shared app migrations affect production and does not replay SQL through the production alias", async () => {
+    const p = setup();
+    p.service.shareProduction();
+    await p.service.applyMigration("development");
+    expect(p.confirm.mock.calls[0]![0]).toContain("affects both, including deployed data");
+    expect(p.confirm.mock.calls[0]![2]!.sql).not.toContain("harness_reset_test");
+    await expect(p.service.applyMigration("production")).resolves.toMatchObject({ applied: false });
+    expect(p.request).toHaveBeenCalledOnce();
+    expect(p.confirm).toHaveBeenCalledOnce();
+    expect(p.service.list().supabase.environments.find(e => e.environment === "production")!.schemaApplied).toBe(true);
+  });
+
   it("includes guarded reset SQL only for the disposable test project", async () => {
     const p = setup(); p.save("test"); p.save("production");
     await p.service.applyMigration("test");

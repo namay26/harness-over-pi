@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Result } from "../types.ts";
 import type { FailureKind } from "../orchestration/failures.ts";
 import type { TaskDecision } from "../orchestration/policy.ts";
@@ -5,6 +6,10 @@ import type { MetricEvent, RunMetrics } from "../learning/metrics.ts";
 import { resolve } from "node:path";
 
 export interface ExecutionContext {
+  chatId?: string;
+  readOnly?: boolean;
+  checkpoint?(): void;
+  contextUsed?: { id: string; updatedAt: number }[];
   id: string;
   task?: TaskDecision;
   observation?: { verified: boolean; results: Result[]; repairs: number; failureKind?: FailureKind };
@@ -18,6 +23,7 @@ export interface ExecutionContext {
 }
 
 const executions = new Map<string, ExecutionContext>();
+const scope = new AsyncLocalStorage<{ dir: string; context: ExecutionContext }>();
 
 // Bind one active run to its project for tool, process and state guards.
 export function bindExecution(dir: string, context: ExecutionContext): () => void {
@@ -28,7 +34,19 @@ export function bindExecution(dir: string, context: ExecutionContext): () => voi
 }
 
 export function executionFor(dir: string): ExecutionContext | undefined {
-  return executions.get(resolve(dir));
+  const current = scope.getStore();
+  return current?.dir === resolve(dir) ? current.context : executions.get(resolve(dir));
+}
+
+// Isolate concurrent chat execution across asynchronous model calls and tool callbacks.
+export function withExecution<T>(dir: string, context: ExecutionContext, work: () => T): T {
+  return scope.run({ dir: resolve(dir), context }, work);
+}
+
+// Keep conversational runs from modifying project requirements or workflow state.
+export function assertProjectMutation(dir: string): void {
+  assertExecution(dir);
+  if (executionFor(dir)?.readOnly) throw new Error("Read-only discussion cannot change project state. Submit an implementation request to the project queue.");
 }
 
 // Check ownership before mutations and propagate cancellation immediately.

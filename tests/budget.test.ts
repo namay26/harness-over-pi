@@ -21,6 +21,17 @@ describe("Budget", () => {
     await expect(new Budget(f, 2, () => now).take()).resolves.toBeUndefined();
   });
 
+  it("allows a raised local cap without erasing the existing usage count", async () => {
+    const path = file();
+    const limited = new Budget(path, 1);
+    await limited.take();
+    await expect(limited.take()).rejects.toThrow("DAILY_REQUEST_LIMIT");
+    const raised = new Budget(path, 1000);
+    expect(raised.used()).toBe(1);
+    await raised.take();
+    expect(raised.used()).toBe(2);
+  });
+
   it("waits when 20 requests fall inside one minute", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-11-26T10:00:00Z") });
     const budget = new Budget(file(), 100);

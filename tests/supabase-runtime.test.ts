@@ -20,6 +20,16 @@ function setup() {
 
 afterEach(() => vi.unstubAllEnvs());
 describe("Supabase runtime isolation", () => {
+  it("allows development and production to share a project while retaining isolated tests", () => {
+    const s = setup();
+    s.config.production = { ...s.config.development };
+    s.save();
+    const config = readSupabaseConfig(s.dir);
+    expect(config.production.url).toBe(config.development.url);
+    expect(config.test.url).not.toBe(config.production.url);
+    expect(requireSupabase(s.dir, "production").url).toBe(config.development.url);
+  });
+
   it("rejects shared environments and privileged client keys", () => {
     const s = setup();
     s.config.test.url = s.config.production.url;
@@ -53,6 +63,8 @@ describe("Supabase runtime isolation", () => {
     expect(sql).toContain("REVOKE ALL ON FUNCTION public.harness_reset_test(text) FROM PUBLIC, anon, authenticated");
     expect(sql).toContain(s.config.test.resetNonce);
     expect(sql).toContain("harness_verify_test");
+    expect(sql).toContain("TRUNCATE TABLE auth.users CONTINUE IDENTITY CASCADE");
+    expect(sql).not.toContain("TRUNCATE TABLE auth.users RESTART IDENTITY");
     expect(readFileSync(join(s.dir, ".builder", "runtime", "supabase-compose.yaml"), "utf8")).toContain("supabase-test/app:/app");
   });
 

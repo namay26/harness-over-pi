@@ -10,6 +10,41 @@ const settled = spec([area("users", { builtDifferently: false })]);
 const bad: CheckResult = { ok: false, step: "tsc", output: "type error here" };
 
 describe("build stage", () => {
+  it("prepares development before checks and test schema before browser verification", async () => {
+    const dir = projectDir();
+    const fake = fakeAgents([settled]);
+    const order: string[] = [];
+    fake.agents.build = async () => { order.push("build"); };
+    const tests = fakeTests();
+    const run = tests.run;
+    tests.run = async () => { order.push("browser"); return run(); };
+    await handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, tests,
+      prepareEnvironment: async environment => { order.push(environment); },
+      checks: async () => { order.push("checks"); return { ok: true, url: "http://localhost:3000" }; },
+    }, "Build tracker");
+    expect(order).toEqual(["build", "development", "checks", "test", "browser"]);
+  });
+
+  it("stops before verification on missing migration approval and resumes without rebuilding", async () => {
+    const dir = projectDir();
+    const fake = fakeAgents([settled]);
+    const tests = fakeTests();
+    let approved = false;
+    const deps = { dir, agents: fake.agents, ui: fakeUI().ui, tests, checks: fakeChecks().checks,
+      prepareEnvironment: async (environment: "development" | "test") => {
+        if (environment === "test" && !approved) throw new Error("Supabase test requires migration approval. Approval was declined.");
+      } };
+    await expect(handleMessage(deps, "Build tracker")).rejects.toThrow("migration approval");
+    expect(tests.runs()).toBe(0);
+    expect(loadState(dir).failure).toMatchObject({ kind: "environment", recovery: "operator" });
+    expect(fake.builds()).toBe(1);
+    approved = true;
+    await handleMessage(deps, "continue");
+    expect(tests.runs()).toBe(1);
+    expect(fake.builds()).toBe(1);
+    expect(loadState(dir).stage).toBe("done");
+  });
+
   it("feeds a failed check back to the builder, then shows the preview", async () => {
     const dir = projectDir();
     const fake = fakeAgents([settled]);

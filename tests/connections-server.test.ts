@@ -70,6 +70,23 @@ describe("Connections HTTP API", () => {
     expect(p.request).not.toHaveBeenCalled();
   });
 
+  it("shares production through an origin-protected host action without returning keys", async () => {
+    const p = await setup();
+    const target = { provider: "supabase", action: "save", environment: "development", url: "https://shared-http.supabase.co", publishableKey: "sb_publishable_shared", managementToken: "sbp_http_fixture" };
+    expect((await p.post(target)).status).toBe(200);
+    const action = { provider: "supabase", action: "share-production" };
+    expect((await p.post(action, "https://outside.example")).status).toBe(403);
+    p.state.busy = true;
+    expect((await p.post(action)).status).toBe(409);
+    p.state.busy = false;
+    const response = await p.post(action);
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toMatch(/sbp_|sb_publishable_/);
+    expect(p.secrets.read().supabase!.targets.production!.url).toBe(target.url);
+    expect((await p.post({ ...action, provider: "vercel" })).status).toBe(400);
+    expect(p.request).not.toHaveBeenCalled();
+  });
+
   it("bounds input, rejects unknown actions and excludes provider error bodies", async () => {
     const p = await setup();
     expect((await p.post({ ...vercel, token: "x".repeat(20000) })).status).toBe(413);

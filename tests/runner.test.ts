@@ -109,6 +109,21 @@ describe("runTests", () => {
     return dir;
   };
 
+  it("runs only selected deliverables, including a grep for shared test files", async () => {
+    const dir = project({ "shared.spec.ts": GOOD + GOOD.replace("[D1]", "[D2]"), "other.spec.ts": GOOD.replace("[D1]", "[D2]") });
+    const calls: string[][] = [];
+    const results = await runTests(dir, two, async (_dir, args) => {
+      if (args.includes("playwright")) {
+        calls.push(args);
+        writeFileSync(join(dir, "e2e", "results.json"), JSON.stringify(report(run("[D1] selected", "expected"))));
+      }
+      return { code: 0, output: "Changes applied" };
+    }, { ids: ["D1"] });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].slice(-3)).toEqual(["tests/shared.spec.ts", "--grep", "\\[(?:D1)\\]"]);
+    expect(results).toEqual([{ id: "D1", status: "pass", evidence: "" }]);
+  });
+
   it("does not count a test that breaks the rules, but still runs the others", async () => {
     const dir = project({ "d1.spec.ts": GOOD, "d2.spec.ts": `${GOOD.replace("[D1]", "[D2]")}await page.request.post("/x");` });
     const results = await runTests(dir, two, async (_d, args) => {
