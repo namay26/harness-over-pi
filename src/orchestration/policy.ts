@@ -32,12 +32,16 @@ const VISUAL = /\b(colou?r|background|font|spacing|padding|margin|border|radius|
 
 // Recognize explicit questions conservatively; uncertain requests use the full route.
 export function isDiscussion(message: string): boolean {
-  const text = message.replace(/^Feedback(?: on preview revision [^\n]+)?:\s*/i, "").trim();
+  const text = message.replace(/^Feedback(?: on preview revision [^\n]+)?:\s*/i, "").trim().replace(/’/g, "'");
   if (/^(?:hi|hello|hey|thanks|thank you)[!. ]*$/i.test(text)) return true;
   if (/\b(?:and|then|also|please)\s+(?:add|build|change|update|fix|make|remove|implement|deploy|connect)\b/i.test(text)) return false;
   if (/\b(?:can|could|would|will)\s+you\s+(?:add|build|create|change|update|fix|make|remove|implement|deploy|connect)\b/i.test(text)) return false;
-  if (/\b(?:do not|don't|without)\s+(?:change|modify|build|implement)\b/i.test(text)) return /^(?:explain|describe|compare|what|why|how|can|could|tell me)\b/i.test(text);
-  return /^(?:explain|describe|compare|what|why|how|does|is|are|should|tell me about)\b/i.test(text) && !CHANGE.test(text);
+  const greeting = /^(?:hi|hello|hey)\b[!,. ]*/i;
+  const content = text.replace(greeting, "").trim();
+  if (greeting.test(text) && !CHANGE.test(text)
+    && !/\b(want|need|looking for|help me|app|website|dashboard|system|tool|feature)\b/i.test(content)) return true;
+  if (/\b(?:do not|don't|without)\s+(?:change|modify|build|implement)\b/i.test(text)) return /^(?:explain|describe|compare|what|why|how|can|could|tell me)\b/i.test(content);
+  return /^(?:explain|describe|compare|what|why|how|does|is|are|should|tell me about)\b/i.test(content) && !CHANGE.test(text);
 }
 
 // Identify mandatory verification risks from the user's request.

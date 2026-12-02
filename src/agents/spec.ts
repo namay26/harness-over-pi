@@ -53,7 +53,7 @@ export function createSpecAgent(o: {
         return { ...textResult("Sent."), terminate: true };
       },
     });
-    const tools = mode === "discussion" ? [reply] : previous ? [submit, reply] : [submit];
+    const tools = mode === "discussion" ? [reply] : [submit, reply];
 
     const session = await (o.createSession ?? createRoleSession)({
       role: "spec", projectDir: o.projectDir, root: join(o.projectDir, ".builder"), systemPrompt: `${PROMPT}${mode === "discussion" ? "\nThis task is read-only discussion. Answer using reply_only; do not submit or change requirements." : ""}`,
@@ -71,7 +71,7 @@ export function createSpecAgent(o: {
         if (invalid >= MAX_INVALID) throw new Error(`The model kept sending an invalid spec: ${problems.join("; ")}`);
         return turn;
       };
-      return await runUntilTool(session, prompt, answered, mode === "discussion" ? "reply_only" : previous ? "submit_spec or reply_only" : "submit_spec");
+      return await runUntilTool(session, prompt, answered, mode === "discussion" ? "reply_only" : "submit_spec or reply_only");
     } finally {
       session.dispose();
     }

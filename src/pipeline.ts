@@ -135,7 +135,7 @@ async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | un
     throw error;
   }
   if (turn.spec) return withBackend(turn.spec);
-  if (!previous || !turn.reply) throw new Error("The spec agent returned no spec.");
+  if (!turn.reply) throw new Error("The spec agent returned no spec or reply.");
   if (state.task && !state.task.risks.some((risk) => ["deployment", "schema"].includes(risk))) route(deps, state, { ...state.task, route: "discussion", checks: "none", capabilityBudget: 2,
     reasons: [...state.task.reasons, "Planner answered without changing requirements."] }, false);
   deps.ui.say(turn.reply);

@@ -45,8 +45,13 @@ describe("spec agent", () => {
   it("ends the run once the spec is accepted", async () => {
     const a = agentWith([good]);
     await expect(a.run({ messages: ["tracker"], previous: null })).resolves.toEqual({ spec: good });
-    expect(a.options().tools).toEqual(["submit_spec"]);
+    expect(a.options().tools).toEqual(["submit_spec", "reply_only"]);
     expect(a.results[0]).toMatchObject({ terminate: true });
+  });
+  it("can answer an introduction before an app exists even on the default route", async () => {
+    const a = agentWith([{ reply: "Hi Namay, nice to meet you." }]);
+    await expect(a.run({ messages: ["hi i am namay"], previous: null })).resolves.toEqual({ reply: "Hi Namay, nice to meet you." });
+    expect(a.options().tools).toContain("reply_only");
   });
   it("supports read-only discussion before a spec exists", async () => {
     const a = agentWith([{ reply: "It can build a web app." }]);
