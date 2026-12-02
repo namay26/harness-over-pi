@@ -14,6 +14,7 @@ import { bindConnectionTools } from "../src/tools/connections.ts";
 import { spec } from "./helpers.ts";
 import { fakeAgents, fakeChecks, fakeTests, fakeUI, projectDir } from "./fakes.ts";
 import { VercelDeploymentManager } from "../src/deploy/vercel.ts";
+import { DeploymentManager } from "../src/deploy/manager.ts";
 import { handleMessage } from "../src/pipeline.ts";
 import { loadState } from "../src/state.ts";
 
@@ -225,6 +226,29 @@ describe("local project connections", () => {
 });
 
 describe("host deployment tools", () => {
+  it("uses an explicit SSH target even while Vercel remains connected", async () => {
+    const p = setup(); p.saveVercel(); const artifact = p.verified();
+    const target = { provider: "ssh", sshHost: "app-host", directory: "/srv/fresh-start", projectName: "fresh-start", port: 3000,
+      baseUrl: "https://notes.example.com", environmentFile: "/etc/fresh-start/production.env" };
+    writeFileSync(join(p.dir, ".builder", "deploy.json"), JSON.stringify(target));
+    const ssh = vi.spyOn(DeploymentManager.prototype, "deploy").mockResolvedValue({ ...artifact, stage: "deployed", url: target.baseUrl } as never);
+    const vercel = vi.spyOn(VercelDeploymentManager.prototype, "deploy");
+    expect(p.service.deploymentMetadata()).toMatchObject({ configured: true, provider: "ssh", url: target.baseUrl });
+    await expect(p.service.deployment("deploy", true)).resolves.toMatchObject({ stage: "deployed", url: target.baseUrl });
+    expect(ssh).toHaveBeenCalledWith(artifact, target, undefined);
+    expect(vercel).not.toHaveBeenCalled();
+    expect(p.confirm.mock.calls.at(-1)?.[0]).toContain("SSH host app-host");
+    expect(p.secrets.read().vercel).toBeDefined();
+  });
+
+  it("rejects an invalid explicit SSH target instead of falling back to Vercel", async () => {
+    const p = setup(); p.saveVercel(); p.verified();
+    writeFileSync(join(p.dir, ".builder", "deploy.json"), JSON.stringify({ provider: "ssh", sshHost: "-invalid" }));
+    const vercel = vi.spyOn(VercelDeploymentManager.prototype, "deploy");
+    await expect(p.service.deployment("deploy")).rejects.toThrow("SSH host alias");
+    expect(vercel).not.toHaveBeenCalled();
+  });
+
   it("deploys from a planning session without editing the app or bypassing artifact checks", async () => {
     const p = setup(); p.saveVercel(); const artifact = p.verified();
     const deploy = vi.spyOn(VercelDeploymentManager.prototype, "deploy").mockResolvedValue({ ...artifact, stage: "deployed", deploymentUrl: "https://candidate.vercel.app" } as never);

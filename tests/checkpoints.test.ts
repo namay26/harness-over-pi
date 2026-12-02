@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { createCheckpoints } from "../src/checkpoints/controller.ts";
 import { runCheckpointChecks } from "../src/checkpoints/runner.ts";
 import type { CheckpointReport } from "../src/checkpoints/types.ts";
-import { loadCheckpoints, saveSpec } from "../src/state.ts";
+import { bindExecution } from "../src/runs/context.ts";
+import { loadCheckpoints, saveSpec, loadState, saveState } from "../src/state.ts";
+import { CheckFailure } from "../src/orchestration/failures.ts";
 import { captureSource } from "../src/preview/source.ts";
 import { validateSpec } from "../src/spec/questions.ts";
 import { projectDir } from "./fakes.ts";
@@ -79,17 +81,41 @@ describe("plan checkpoint controller", () => {
   });
 
   it("bounds repairs and preserves evidence across explicit resume", async () => {
-    const { dir } = fixture();
+    const { dir, edit } = fixture();
     const options = { projectDir: dir, spec: plan, changes: null, repair: false, check: async () => structuredClone(failure) };
     const controller = createCheckpoints(options);
-    await finish(controller); await finish(controller);
+    await finish(controller); edit("repair one"); await finish(controller); edit("repair two");
     const blocked = await finish(controller);
     expect(blocked.result).toMatchObject({ isError: true, terminate: true });
     expect(blocked.feedback.status).toBe("blocked");
+    expect(blocked.feedback.stop_reason).toBe("attempt_limit");
     const resumed = createCheckpoints({ ...options, check: async () => structuredClone(pass) });
     await finish(resumed);
     expect(loadCheckpoints(dir)?.steps[0].attempts).toHaveLength(4);
     expect(resumed.status().next_step).toBe("S2");
+  });
+
+  it("stops repeated identical failures on unchanged source and retains actionable evidence", async () => {
+    const { dir } = fixture();
+    const controller = createCheckpoints({ projectDir: dir, spec: plan, changes: null, repair: false, check: async () => structuredClone(failure) });
+    await finish(controller);
+    const blocked = await finish(controller);
+    expect(blocked.feedback).toMatchObject({ status: "blocked", failureKind: "application", stop_reason: "no_progress", attempts_remaining: 1 });
+    expect(controller.status().steps[0].failure).toMatchObject({ kind: "application", stop_reason: "no_progress", checks: expect.arrayContaining([expect.objectContaining({ evidence: "missing name" })]) });
+    expect(blocked.result.terminate).toBe(true);
+    expect(controller.complete()).toBe(false);
+  });
+
+  it("returns application setup failures to the builder even when logs contain infrastructure keywords", async () => {
+    const { dir } = fixture();
+    const detail = { operation: "Prepare application fixture", expected: "Valid application response", observed: "HTTP 500: provider unavailable" };
+    const controller = createCheckpoints({ projectDir: dir, spec: plan, changes: null, repair: false, check: async () => {
+      throw new CheckFailure("Application fixture returned HTTP 500: provider unavailable", "application", detail);
+    } });
+    const { result, feedback } = await finish(controller);
+    expect(feedback).toMatchObject({ status: "failed", failureKind: "application", attempts_remaining: 2, next_action: "repair_current_step" });
+    expect(feedback.checks[0].detail).toEqual(detail);
+    expect(result.terminate).not.toBe(true);
   });
 
   it("blocks environment failures immediately", async () => {
@@ -125,6 +151,19 @@ describe("plan checkpoint controller", () => {
     expect(loadCheckpoints(dir)?.steps[0].attempts).toHaveLength(0);
   });
 
+  it("retains checkpoint progress across new resume run IDs but resets for a new approved version", async () => {
+    const { dir } = fixture();
+    const options = { projectDir: dir, spec: plan, changes: null, repair: false, check: async () => structuredClone(pass) };
+    const first = bindExecution(dir, { id: "first-run", signal: new AbortController().signal, authorize() {} });
+    try { await finish(createCheckpoints(options)); } finally { first(); }
+    const second = bindExecution(dir, { id: "resume-after-failure", signal: new AbortController().signal, authorize() {} });
+    try {
+      expect(createCheckpoints(options).status().next_step).toBe("S2");
+      saveState(dir, { ...loadState(dir), specVersion: 2 });
+      expect(createCheckpoints(options).status().next_step).toBe("S1");
+    } finally { second(); }
+  });
+
   it("rejects empty check evidence and supplies fallback steps for legacy specs", async () => {
     const { dir } = fixture();
     const controller = createCheckpoints({ projectDir: dir, spec: spec(), changes: null, repair: false, check: async () => ({ checks: [] }) });
@@ -134,6 +173,42 @@ describe("plan checkpoint controller", () => {
 });
 
 describe("checkpoint check runner", () => {
+  it("preserves successful checks and returns application setup failures for repair before retrying browser tests", async () => {
+    const { dir, edit } = fixture();
+    saveSpec(dir, plan);
+    mkdirSync(join(dir, "app", "node_modules"));
+    mkdirSync(join(dir, "e2e", "node_modules"), { recursive: true });
+    mkdirSync(join(dir, "e2e", "tests"));
+    writeFileSync(join(dir, "e2e", "tests", "feature.spec.ts"), 'test("[D1] feature", async () => { expect(true).toBe(true); });');
+    writeFileSync(join(dir, ".builder", "test-actors.json"), JSON.stringify({ version: 1, actors: [
+      { name: "Test Actor", email: "actor@example.test", password: "SyntheticOnly123!", role: "user" },
+    ] }));
+    let repaired = false;
+    let browserRuns = 0;
+    const controller = createCheckpoints({ projectDir: dir, spec: plan, changes: null, repair: false,
+      check: input => runCheckpointChecks(dir, input, async (_dir, args) => {
+        if (args.includes("--input-type=module")) return repaired
+          ? { code: 0, output: "FIXTURE_HTTP_STATUS=200\nFIXTURE_USER=valid-id\n" }
+          : { code: 1, output: "FIXTURE_HTTP_STATUS=500\n" };
+        if (args.includes("playwright")) {
+          browserRuns++;
+          writeFileSync(join(dir, "e2e", "results.json"), JSON.stringify({ suites: [{ specs: [
+            { title: "[D1] feature", tests: [{ status: "expected", results: [] }] },
+          ] }] }));
+        }
+        return { code: 0, output: args.includes("psql") ? "UPDATE 1" : "No changes detected" };
+      }),
+    });
+    const failed = await finish(controller);
+    expect(failed.feedback).toMatchObject({ status: "failed", failureKind: "application", attempts_remaining: 2 });
+    expect(failed.feedback.checks).toContainEqual(expect.objectContaining({ name: "typecheck", status: "pass" }));
+    expect(failed.feedback.checks.at(-1)).toMatchObject({ name: "browser setup or execution", detail: { observed: expect.stringContaining("HTTP 500") } });
+    expect(browserRuns).toBe(0);
+    edit("repaired application response"); repaired = true;
+    expect((await finish(controller)).feedback).toMatchObject({ status: "passed", next_step: "S2" });
+    expect(browserRuns).toBe(1);
+  });
+
   it("runs direct typechecks, reports missing behavioral coverage, and avoids full builds", async () => {
     const { dir } = fixture();
     mkdirSync(join(dir, "app", "node_modules"));

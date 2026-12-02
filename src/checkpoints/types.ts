@@ -1,16 +1,19 @@
-import type { FailureKind } from "../orchestration/failures.ts";
+import type { FailureKind, FailureEvidence } from "../orchestration/failures.ts";
 import type { PlanStep } from "../types.ts";
 
 export interface CheckpointCheck {
   name: string;
   status: "pass" | "fail" | "untested";
   evidence: string;
+  detail?: FailureEvidence;
 }
 
 export interface CheckpointReport {
   revision?: string;
   checks: CheckpointCheck[];
   failureKind?: FailureKind;
+  fingerprint?: string;
+  stopReason?: "external_blocker" | "attempt_limit" | "no_progress";
 }
 
 export interface CheckpointAttempt extends CheckpointReport {

@@ -37,8 +37,8 @@ export async function prepareSupabaseRecipe(dir: string, spec: Spec, onNote: (no
     if (!isAllowed(name, app) || !isAllowed(name, join(BASE, "files"))) throw new Error("Invalid Supabase recipe path.");
     const body = readFileSync(join(BASE, "files", name), "utf8");
     const target = join(app, name);
+    if (installed.files[name]) continue;
     if (existsSync(target)) {
-      if (installed.files[name]) continue;
       if (readFileSync(target, "utf8") !== body) {
         onNote(`Starter installation deferred at ${name}: adapt the existing implementation to the approved requirements.`);
         return;

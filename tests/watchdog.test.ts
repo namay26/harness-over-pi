@@ -27,6 +27,29 @@ describe("watchStall", () => {
     vi.advanceTimersByTime(1100);
     expect(stalled).toHaveBeenCalledOnce();
   });
+  it("still times out when unavailable tools emit an end event without a start", () => {
+    const stalled = vi.fn();
+    const dog = watchStall(1000, stalled);
+    dog.see("tool_execution_end", "unavailable-write");
+    dog.see("tool_execution_end", "unavailable-checkpoint");
+    vi.advanceTimersByTime(1100);
+    expect(stalled).toHaveBeenCalledOnce();
+    dog.stop();
+  });
+
+  it("does not confuse a missing tool result with another running tool", () => {
+    const stalled = vi.fn();
+    const dog = watchStall(1000, stalled);
+    dog.see("tool_execution_start", "build");
+    dog.see("tool_execution_end", "missing-tool");
+    vi.advanceTimersByTime(5000);
+    expect(stalled).not.toHaveBeenCalled();
+    dog.see("tool_execution_end", "build");
+    vi.advanceTimersByTime(1100);
+    expect(stalled).toHaveBeenCalledOnce();
+    dog.stop();
+  });
+
   it("stays silent once stopped", () => {
     const stalled = vi.fn();
     watchStall(1000, stalled).stop();

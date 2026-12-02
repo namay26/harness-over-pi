@@ -41,8 +41,8 @@ export async function prepareBackend(dir: string, spec: Spec, onNote: (note: str
       if (!isAllowed(name, app) || !isAllowed(name, join(base, "files"))) throw new Error("Invalid recipe path.");
       const body = readFileSync(join(base, "files", name), "utf8");
       const target = join(app, name);
+      if (installed.files[name]) continue;
       if (existsSync(target)) {
-        if (installed.files[name]) continue;
         if (readFileSync(target, "utf8") !== body) {
           onNote(`Starter installation deferred at ${name}: preserve the existing implementation and adapt it to the approved requirements.`);
           return;

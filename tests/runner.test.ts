@@ -79,6 +79,11 @@ describe("removeTests", () => {
   });
 });
 
+it("rejects direct privilege-changing API navigation while allowing normal UI navigation", () => {
+  expect(lintTests(e2e({ "admin.spec.ts": GOOD + '\nawait page.goto("/api/auth/make-admin?email=test");' })).join(" ")).toContain("navigates directly to an API");
+  expect(lintTests(e2e({ "admin.spec.ts": GOOD + '\nawait page.goto("/admin");' }))).toEqual([]);
+});
+
 describe("runTests", () => {
   it("empties the test tables before each test file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "proj-"));

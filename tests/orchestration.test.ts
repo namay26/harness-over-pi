@@ -74,6 +74,7 @@ describe("adaptive orchestration policy", () => {
     ["OpenRouter provider rate limit", "provider", "retry"],
     ["Model triage stopped without a diagnosis or test correction", "provider", "retry"],
     ["TypeError: total is undefined", "application", "builder"],
+    ["feature.ts: Cannot find name 'provider'", "application", "builder"],
   ] as const)("routes failure %s to its owner", (detail, kind, recovery) => {
     expect(classifyFailure(detail)).toMatchObject({ kind, recovery });
   });

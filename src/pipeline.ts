@@ -1,3 +1,4 @@
+import { isResumeRequest } from "./orchestration/requests.ts";
 // TypeScript owns the stages. Agents only draft and build.
 import { describeSteps } from "./spec/steps.ts";
 import type { Agents, UI, SpecTurn } from "./agents/types.ts";
@@ -34,7 +35,6 @@ export interface Deps {
   };
 }
 
-const RESUME = ["", "continue"];
 const MAX_FIX_ROUNDS = 3;
 
 export function renderSpec(spec: Spec): string {
@@ -65,7 +65,8 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
   const execution = executionFor(deps.dir);
   if (execution) state.runId = execution.id;
   const text = message.trim();
-  const resume = RESUME.includes(text.toLowerCase());
+  const resume = isResumeRequest(text);
+  const previousTask = state.task ? structuredClone(state.task) : undefined;
 
   const chatId = execution?.chatId ?? "main";
   if (resume && (state.chatId ?? "main") !== chatId) throw new Error("Continue belongs to another chat. Open that chat, or send a new request here.");
@@ -88,6 +89,12 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
     if (execution?.readOnly) throw new Error("This request needs the serialized implementation queue.");
     task.sourceBaseline = baseline;
     route(deps, state, task);
+  } else if (state.task?.route === "discussion" && ["build", "checks", "verify"].includes(state.stage)) {
+    const spec = loadSpec(deps.dir);
+    if (!spec) throw new Error("Cannot resume implementation without an approved spec.");
+    const request = state.messages.find(message => !isResumeRequest(message)) ?? `Build ${spec.idea}`;
+    route(deps, state, { ...classifyTask(request, spec, spec), sourceBaseline: state.task.sourceBaseline,
+      reasons: ["Restored implementation routing for the approved unfinished build."] });
   } else if (state.task) route(deps, state, state.task, false);
   else route(deps, state, classifyTask("continue", loadSpec(deps.dir)), true);
   if (resume) {
@@ -108,7 +115,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
     deps.onEvent?.({ type: "stage.changed", stage: "spec" });
   }
 
-  let spec = await draft(deps, state, before);
+  let spec = await draft(deps, state, before, previousTask);
   if (!spec) return;
 
   const questions = pickQuestions(spec, state.messages);
@@ -118,7 +125,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
       state.messages.push(`Question: ${q.question}\nAnswer: ${answer}`);
       saveState(deps.dir, state);
     }
-    spec = await draft(deps, state, before);
+    spec = await draft(deps, state, before, previousTask);
     if (!spec) return;
   }
 
@@ -126,7 +133,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
 }
 
 /** Returns nothing when the spec agent only replied, which changes no stage. */
-async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | undefined> {
+async function draft(deps: Deps, state: State, before: Stage, previousTask?: TaskDecision): Promise<Spec | undefined> {
   const previous = state.specVersion > 0 ? loadSpec(deps.dir) : null;
   let turn: SpecTurn;
   try {
@@ -137,7 +144,8 @@ async function draft(deps: Deps, state: State, before: Stage): Promise<Spec | un
   }
   if (turn.spec) return withBackend(turn.spec);
   if (!turn.reply) throw new Error("The spec agent returned no spec or reply.");
-  if (state.task && !state.task.risks.some((risk) => ["deployment", "schema"].includes(risk))) route(deps, state, { ...state.task, route: "discussion", checks: "none", capabilityBudget: 2,
+  if (previousTask && ["approval", "build", "checks", "verify"].includes(before)) route(deps, state, previousTask);
+  else if (state.task && !state.task.risks.some((risk) => ["deployment", "schema"].includes(risk))) route(deps, state, { ...state.task, route: "discussion", checks: "none", capabilityBudget: 2,
     reasons: [...state.task.reasons, "Planner answered without changing requirements."] }, false);
   deps.ui.say(turn.reply);
   state.messages.pop(); // a question is not part of what the app should do
@@ -216,7 +224,7 @@ async function build(deps: Deps, state: State): Promise<void> {
         if (state.task?.route !== "small-change") await runStep(deps.dir, `prepare:${state.specVersion}:${state.round}`, async () => deps.prepare?.(deps.dir, withBackend(spec)));
         await runStep(deps.dir, `build:${state.specVersion}:${state.round}`, () => deps.agents.build({ spec, failure: state.lastFailure, changes: state.changes ?? null }));
       } catch (error) {
-        if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, (error as Error).message, "build");
+        if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, error as Error, "build");
         throw error;
       }
       if (state.task) route(deps, state, assessChanges(state.task, sourceBaseline(deps.dir)));
@@ -225,7 +233,7 @@ async function build(deps: Deps, state: State): Promise<void> {
     let failure: string | null;
     try { failure = await judge(deps, state, spec); }
     catch (error) {
-      if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, (error as Error).message, state.stage === "verify" ? "verify" : "checks");
+      if (!executionFor(deps.dir)?.signal.aborted) recordFailure(deps, state, error as Error, state.stage === "verify" ? "verify" : "checks");
       throw error;
     }
     if (failure === null) return;
@@ -270,7 +278,7 @@ function route(deps: Deps, state: State, task: TaskDecision, persist = true): vo
 }
 
 // Persist recovery ownership before deciding whether to repair or stop.
-function recordFailure(deps: Deps, state: State, detail: string, stage: "build" | "checks" | "verify") {
+function recordFailure(deps: Deps, state: State, detail: string | Error, stage: "build" | "checks" | "verify") {
   const decision = classifyFailure(detail, stage);
   state.failure = decision;
   const execution = executionFor(deps.dir);

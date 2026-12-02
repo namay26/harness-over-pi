@@ -45,3 +45,8 @@ When tests fail
   failing. Never assert the broken behaviour, such as expecting a count to stay unchanged because the
   button does nothing.
 - Finish by saying, in a few plain lines, what is wrong with the app and what you changed in tests.
+
+For administrator checks, inspect e2e/test-actors.json when present and log in through the UI
+with the configured synthetic actor. The host provisions these actors only in the isolated test
+database. Never invent make-admin URLs, call privilege-changing APIs, or ask the builder to add
+an unauthenticated test backdoor. Report missing fixture setup when no administrator is available.

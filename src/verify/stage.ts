@@ -79,6 +79,14 @@ function rewriteProblems(dir: string, spec: Spec, changes: TestChange[], after: 
   return problems;
 }
 
+// Identify all approved deliverables touched by test or shared-helper changes.
+function affectedDeliverables(spec: Spec, changes: TestChange[]): string[] {
+  return [...new Set(changes.flatMap(change => {
+    const ids = spec.deliverables.filter(item => `${change.before}\n${change.after}`.includes(`[${item.id}]`)).map(item => item.id);
+    return ids.length ? ids : spec.deliverables.map(item => item.id);
+  }))];
+}
+
 // Require an independent reviewer, failing closed when evidence or review is unavailable.
 async function reviewRewrite(deps: Deps, spec: Spec, changes: TestChange[], results: Result[], problems: string[]): Promise<Review> {
   if (problems.length) return { approved: false, reason: problems.join("; ") };
@@ -107,6 +115,51 @@ function reviewedResults(results: Result[], record: RewriteRecord): Result[] {
     return { ...result, evidence: [result.status === "pass" ? "Test rewrite accepted after independent review." : result.evidence,
       record.review.reason, history, audit].filter(Boolean).join("\n") };
   });
+}
+
+// Audit operator repairs through the same independent review gate used for verifier rewrites.
+export async function reviewExternalTestChanges(
+  deps: Deps, spec: Spec, originalTests: string, originalResults: Result[], supportingEvidence: TestChange[] = [],
+): Promise<Review> {
+  assertExecution(deps.dir);
+  const before = testSnapshot(originalTests);
+  const root = join(deps.dir, "e2e", "tests");
+  const after = testSnapshot(root);
+  const changes = testChanges(before, after);
+  if (!changes.length) return { approved: true, reason: "No test source changed." };
+  const sourceRevision = captureSource(join(deps.dir, "app")).revision;
+  const specHash = createHash("sha256").update(JSON.stringify(spec)).digest("hex");
+  const base = join(deps.dir, ".builder", "verification");
+  const ledgerPath = join(base, "reviews.json");
+  const existing = readJson<Record<string, RewriteRecord>>(ledgerPath) ?? {};
+  const prior = existing[after.hash];
+  const priorReport = prior ? readJson<{ originalSuiteHash?: string; sourceRevision?: string; supportingEvidence?: TestChange[] }>(join(base, prior.attempt, "report.json")) : null;
+  if (prior?.review.approved && prior.specHash === specHash && priorReport?.originalSuiteHash === before.hash
+    && priorReport.sourceRevision === sourceRevision && JSON.stringify(priorReport.supportingEvidence ?? []) === JSON.stringify(supportingEvidence)) return prior.review;
+  const attempt = randomUUID();
+  const evidenceDir = join(base, attempt);
+  archive(evidenceDir, "before", before);
+  archive(evidenceDir, "after", after);
+  const affected = affectedDeliverables(spec, changes);
+  const problems = rewriteProblems(deps.dir, spec, changes, after, affected);
+  const review = await reviewRewrite(deps, spec, [...changes, ...supportingEvidence], originalResults, problems);
+  const current = testSnapshot(root);
+  if (current.hash !== after.hash || captureSource(join(deps.dir, "app")).revision !== sourceRevision) {
+    review.approved = false;
+    review.reason = "Application or test source changed during independent review.";
+  }
+  const record: RewriteRecord = { specHash, attempt, affected, originalResults, review };
+  existing[after.hash] = record;
+  if (current.hash !== after.hash) {
+    record.affected = spec.deliverables.map(item => item.id);
+    existing[current.hash] = record;
+    archive(evidenceDir, "observed-final", current);
+  }
+  assertExecution(deps.dir);
+  writeJson(ledgerPath, existing);
+  writeJson(join(evidenceDir, "report.json"), { ...record, sourceRevision, spec, originalSuiteHash: before.hash,
+    finalSuiteHash: after.hash, changed: changes.map(change => change.name), supportingEvidence });
+  return review;
 }
 
 // Preserve test evidence before triage and independently review actual rewrites before acceptance.
@@ -183,10 +236,7 @@ export async function verifyDeliverables(deps: Deps, spec: Spec): Promise<Result
     return finalResults;
   }
   archive(evidenceDir, "after", after);
-  const affected = [...new Set(changes.flatMap((change) => {
-    const matches = spec.deliverables.filter((item) => `${change.before}\n${change.after}`.includes(`[${item.id}]`)).map((item) => item.id);
-    return matches.length ? matches : spec.deliverables.map((item) => item.id);
-  }))];
+  const affected = affectedDeliverables(spec, changes);
   const record: RewriteRecord = { specHash, attempt, affected, originalResults: results,
     review: { approved: false, reason: "Independent review has not completed." } };
   ledger[after.hash] = record;

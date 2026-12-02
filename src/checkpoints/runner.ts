@@ -5,7 +5,7 @@ import { usesSupabase, requireSupabase, writeSupabaseRuntime } from "../backend/
 import { compose } from "../sandbox/docker.ts";
 import { usesManagedPostgres, PUSH_SCHEMA, schemaApplied } from "../sandbox/database.ts";
 import { missingTests, runTests } from "../verify/runner.ts";
-import { classifyFailure } from "../orchestration/failures.ts";
+import { CheckFailure, classifyFailure } from "../orchestration/failures.ts";
 import type { PlanStep, Spec } from "../types.ts";
 import type { CheckpointReport } from "./types.ts";
 
@@ -29,7 +29,9 @@ export async function runCheckpointChecks(dir: string, input: CheckpointInput, e
     input.signal?.throwIfAborted();
     const { code, output } = await execute(dir, args, { timeoutMs: 600_000, signal: input.signal });
     const ok = code === 0 && accept(output);
-    checks.push({ name, status: ok ? "pass" : "fail", evidence: output.slice(-4000) });
+    checks.push({ name, status: ok ? "pass" : "fail", evidence: output.slice(-4000), ...(!ok ? {
+      detail: { operation: name, expected: "Command succeeds and its output passes the host check", observed: `Exit ${code}: ${output.slice(-2000)}` },
+    } : {}) });
     if (!ok) report.failureKind = /Container [^\n]+ (?:Creating|Starting)\s*$/.test(output.trim())
       ? "environment" : classifyFailure(output).kind;
     return ok;
@@ -66,7 +68,16 @@ export async function runCheckpointChecks(dir: string, input: CheckpointInput, e
   const available = ids.filter(id => !missing.has(id));
   if (available.length) {
     if (!usesSupabase(dir) && !await run("browser application build", shell(["npx", "--no-install", "next", "build"]))) return report;
-    const results = await runTests(dir, input.spec, execute, { ids: available });
+    let results;
+    try { results = await runTests(dir, input.spec, execute, { ids: available }); }
+    catch (error) {
+      input.signal?.throwIfAborted();
+      const failure = error instanceof Error ? error : new Error(String(error));
+      checks.push({ name: "browser setup or execution", status: "fail", evidence: failure.message.slice(-4000),
+        ...(failure instanceof CheckFailure ? { detail: failure.evidence } : {}) });
+      report.failureKind = classifyFailure(failure, "verify").kind;
+      return report;
+    }
     for (const result of results) checks.push({ name: `browser ${result.id}`, status: result.status, evidence: result.evidence });
     const failed = results.find(result => result.status !== "pass");
     if (failed) {

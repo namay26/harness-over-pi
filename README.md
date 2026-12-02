@@ -229,6 +229,7 @@ The SSH target remains **unconfigured** until an operator supplies a Linux host.
 
 ```json
 {
+  "provider": "ssh",
   "sshHost": "app-host",
   "directory": "/srv/my-app",
   "projectName": "my-app",
@@ -237,6 +238,8 @@ The SSH target remains **unconfigured** until an operator supplies a Linux host.
   "environmentFile": "/srv/my-app.env"
 }
 ```
+
+An explicit `"provider": "ssh"` selects this target even when Vercel is connected; the saved Vercel connection is retained.
 
 The remote environment file is provisioned separately and never copied from harness credentials. Deployments install locked dependencies, prepare an initial empty database, build a versioned release, smoke-check a loopback candidate, then promote and check the public URL. The journal records completed stages for retry; repeated successful deployment requests reuse their record. Database/uploads persist across releases. Subsequent schema changes are blocked pending operator migration. Rollback changes the application version and does not restore data. Cancellation during remote promotion may require operator reconciliation before retrying.
 

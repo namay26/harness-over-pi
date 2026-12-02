@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { containerBash, createBuilderAgent } from "../src/agents/builder.ts";
@@ -6,6 +6,8 @@ import type { RoleSessionOptions } from "../src/agents/session.ts";
 import { Budget } from "../src/budget.ts";
 import { projectDir } from "./fakes.ts";
 import { spec } from "./helpers.ts";
+import { loadCheckpoints } from "../src/state.ts";
+import { classifyFailure } from "../src/orchestration/failures.ts";
 
 describe("containerBash", () => {
   const run = (code: number, timeout?: number) => {
@@ -64,6 +66,66 @@ function builderWith(writes: boolean[]) {
 }
 
 describe("builder agent", () => {
+  it("repairs repeated application failures in one session before unlocking dependent work", async () => {
+    const dir = projectDir();
+    mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
+    const source = join(dir, "app", "feature.ts");
+    const prompts: string[] = [];
+    const feedback: any[] = [];
+    let sessions = 0;
+    const build = createBuilderAgent({
+      projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
+      exec: async (_dir, args) => args.includes("tsc") && readFileSync(source, "utf8") !== "fixed"
+        ? { code: 1, output: "feature.ts: missing required export" } : { code: 0, output: "" },
+      createSession: async o => {
+        sessions++;
+        const tool = o.customTools.find(tool => tool.name === "complete_step")!;
+        return { sessionFile: undefined, dispose() {}, lastText: () => "", async run(prompt) {
+          prompts.push(prompt);
+          const repairing = prompts.length <= 3;
+          if (repairing) writeFileSync(source, prompts.length === 3 ? "fixed" : `broken attempt ${prompts.length}`);
+          if (prompts.length === 2) {
+            expect(prompt).toContain("missing required export");
+            expect(prompt).toContain('"attempts_remaining":2');
+            await expect(tool.execute("locked", { step_id: "S2", summary: "Skip ahead" }, undefined, undefined, {} as never)).rejects.toThrow("locked");
+          }
+          const result = await tool.execute("step", { step_id: repairing ? "S1" : "S2", summary: "Implemented active slice" }, undefined, undefined, {} as never);
+          feedback.push(JSON.parse(result.content[0].type === "text" ? result.content[0].text : "{}"));
+        } };
+      },
+    });
+    const planned = spec([], { steps: [
+      { id: "S1", objective: "Implement feature", deliverableIds: ["D1"], dependsOn: [], expectedBehavior: "Feature works", check: "code" },
+      { id: "S2", objective: "Extend feature", deliverableIds: ["D1"], dependsOn: ["S1"], expectedBehavior: "Extension works", check: "code" },
+    ] });
+    await expect(build({ spec: planned, failure: null, changes: null })).resolves.toBeUndefined();
+    expect(sessions).toBe(1);
+    expect(prompts).toHaveLength(4);
+    expect(feedback.map(item => item.status)).toEqual(["failed", "failed", "passed", "passed"]);
+    expect(loadCheckpoints(dir)?.steps.every(step => step.status === "passed")).toBe(true);
+  });
+
+  it("stops a builder that repeats an application failure without changing source", async () => {
+    const dir = projectDir();
+    mkdirSync(join(dir, "app", "node_modules"), { recursive: true });
+    writeFileSync(join(dir, "app", "feature.ts"), "broken");
+    let runs = 0;
+    const build = createBuilderAgent({
+      projectDir: dir, budget: new Budget(`${dir}/usage.json`, 50),
+      exec: async (_dir, args) => args.includes("tsc") ? { code: 1, output: "feature.ts: invalid type" } : { code: 0, output: "" },
+      createSession: async o => ({ sessionFile: undefined, dispose() {}, lastText: () => "", async run() {
+        runs++;
+        await completeStep(o);
+      } }),
+    });
+    const error = await build({ spec: spec(), failure: null, changes: null }).catch(error => error);
+    expect(classifyFailure(error).kind).toBe("application");
+    expect(error.message).toContain("no_progress");
+    expect(error.message).toContain("invalid type");
+    expect(runs).toBe(2);
+    expect(loadCheckpoints(dir)?.steps[0].status).toBe("blocked");
+  });
+
   it("finishes browser dependency setup before spending a model request", async () => {
     const dir = projectDir();
     let sessionStarted = false;
