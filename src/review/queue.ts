@@ -1,3 +1,4 @@
+import { isResumeRequest } from "../orchestration/requests.ts";
 import { saveChatCheckpoint } from "../memory/context.ts";
 import { addMetric, newMetrics } from "../learning/metrics.ts";
 import { isDiscussion } from "../orchestration/policy.ts";
@@ -54,7 +55,7 @@ export class ProjectQueue {
         if (visited.has(chatId)) continue;
         visited.add(chatId);
         if ([...this.active.values()].some(item => item.run.chatId === chatId)) continue;
-        const continued = queued.source === "cli" && queued.message.trim().toLowerCase() === "continue"
+        const continued = isResumeRequest(queued.message)
           ? store.pending().find(run => run.id !== queued.id && run.chatId === chatId && ["waiting", "interrupted"].includes(run.status)) : undefined;
         const next = continued ?? queued;
         const readOnly = !!this.options.executeReadOnly && isDiscussion(next.message);
@@ -132,7 +133,7 @@ export class ProjectQueue {
       let status: RunStatus = "complete";
       let failure: string | undefined;
       try {
-        const message = run.source === "feedback" ? `Feedback${run.revision ? ` on preview revision ${run.revision}` : ""}:\n${run.message}` : run.message;
+        const message = isResumeRequest(run.message) ? "continue" : run.source === "feedback" ? `Feedback${run.revision ? ` on preview revision ${run.revision}` : ""}:\n${run.message}` : run.message;
         status = await (readOnly ? this.options.executeReadOnly! : this.execute)(message, context) ?? "complete";
         context.signal.throwIfAborted();
       } catch (error) {

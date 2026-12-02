@@ -24,6 +24,7 @@ function createAuth() {
       provider: "pg",
       schema: { user: authUser, session: authSession, account: authAccount, verification: authVerification },
     }),
+    rateLimit: { enabled: process.env.HARNESS_TEST_MODE === "1" ? false : process.env.NODE_ENV !== "development" },
     emailAndPassword: { enabled: true, minPasswordLength: 8 },
     advanced: { useSecureCookies: baseURL.protocol === "https:" },
   });

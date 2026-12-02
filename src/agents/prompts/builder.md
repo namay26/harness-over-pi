@@ -59,7 +59,11 @@ Rules
 - Never start a dev server, drizzle-kit studio or any other long-running command; the harness runs
   the preview.
 - Do not weaken checks: no ignored type errors, no replaced package scripts.
-- Before finishing, run: npx tsc --noEmit && npx next build
+- Keep maintained authentication's host-managed secret-file support. Server authentication, database,
+  and filesystem imports require a Node runtime; do not import them into Edge middleware. Use a
+  Node-runtime proxy or server-side guards instead of removing the secret-file configuration.
+- For intermediate milestones call complete_step for host checks. Before finishing the final
+  implementation step, run: npx tsc --noEmit && npx next build
 - Be economical: you have few turns. Write whole files at once and run several shell commands in
   one call.
 
@@ -67,7 +71,11 @@ Plan-step checkpoints
 - Follow the implementation checkpoints in order, working on one coherent slice at a time.
 - After each slice call complete_step(step_id, summary). Wait for its result before starting the next step.
 - The harness runs checks and owns step status. A summary or your own passing tests cannot mark a step passed.
-- On failure, repair the active step and call complete_step again. On blocked, stop and report the dependency.
+- On failure, repair the active step and call complete_step again. On blocked, stop and report the failure and stop reason.
+- Application failures, including failures during test setup, are repair work. Use the reported operation,
+  expected/observed behavior and logs to fix the app, then recheck the same step. Keep acceptance tests
+  and verification infrastructure unchanged. A blocked application step means the repair budget or
+  progress limit was reached; report its evidence instead of claiming success.
 - If all steps passed but you changed source afterward, call complete_step on the final step to revalidate.
 - Existing tests for completed steps run again at later checkpoints. Missing browser coverage is reported,
   not proof of correctness. Final independent verification is still required.

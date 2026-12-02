@@ -160,7 +160,7 @@ describe("durable work queue", () => {
     }
   });
 
-  it("treats feedback commands as requirements rather than terminal control commands", async () => {
+  it("resumes browser continue but keeps privileged feedback commands as requirements", async () => {
     const calls: { message: string; context: QueuedExecution }[] = [];
     const s = setup(async (message, context) => {
       calls.push({ message, context });
@@ -171,10 +171,11 @@ describe("durable work queue", () => {
     s.activity.setPreview({ revision: "preview-a", url: "http://127.0.0.1:3001", status: "ready" });
     s.activity.queueFeedback("continue");
     await s.queue.idle();
-    expect(calls[1]?.message).toBe("Feedback on preview revision preview-a:\ncontinue");
-    expect(calls[1]?.context.run.source).toBe("feedback");
-    expect(calls[1]?.context.resuming).toBe(false);
-    expect(s.store.getRun(calls[0]!.context.id)?.status).toBe("cancelled");
+    expect(calls[1]?.message).toBe("Initial app");
+    expect(calls[1]?.context.run.source).toBe("cli");
+    expect(calls[1]?.context.resuming).toBe(true);
+    expect(calls[1]?.context.id).toBe(calls[0]?.context.id);
+    expect(s.store.getRun(calls[0]!.context.id)?.status).toBe("complete");
     s.activity.queueFeedback("/deploy");
     await s.queue.idle();
     expect(calls[2]?.message).toBe("Feedback on preview revision preview-a:\n/deploy");

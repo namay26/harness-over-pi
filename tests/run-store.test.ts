@@ -87,6 +87,25 @@ describe("durable run store", () => {
     expect(b.currentLease()).toEqual(takeover);
   });
 
+  it("renews an expired same-process owner without allowing takeover or foreign-process renewal", () => {
+    const p = project();
+    const a = p.open();
+    const b = p.open();
+    const first = a.acquire("worker-a", 100);
+    p.advance(101);
+    const renewed = a.renewOwnedLease(first, 100);
+    expect(renewed.epoch).toBe(first.epoch);
+    a.setValue("state", { resumed: true }, renewed);
+    expect(() => b.acquire("worker-b", 100)).toThrow("already owned");
+    p.advance(101);
+    const next = b.acquire("worker-b", 100);
+    expect(() => a.renewOwnedLease(renewed, 100)).toThrow("lost or expired");
+    expect(b.currentLease()).toEqual(next);
+    b.release(next);
+    const foreign = b.acquire("foreign", 100, process.pid + 1);
+    expect(() => a.renewOwnedLease(foreign, 100)).toThrow("lost or expired");
+  });
+
   it("retains queued feedback and claim state across worker crashes", () => {
     const p = project();
     const first = p.open();

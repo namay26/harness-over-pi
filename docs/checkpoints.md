@@ -8,7 +8,13 @@ The planner supplies ordered `steps` with an ID (`S1`, `S2`, ...), objective, de
 
 Steps execute sequentially even when dependencies permit parallelism. The harness prompts only the active step, retaining the complete approved spec as context. A successful tool call ends that builder invocation; the harness prompts the next step in the same session. File tools do not enforce a step-specific path allowlist: step order and completion are enforced, while the builder is instructed to limit edits to the active working slice.
 
-The tool rejects attempts to complete a later or unknown step. On failure it returns bounded diagnostics and keeps the active step locked for repair. Three failed check attempts in one builder invocation block the step. Environment, provider, or incorrect-test failures block immediately instead of inviting application changes. Explicit resume refreshes the attempt budget while retaining history. A builder that ignores the checkpoint tool receives one reminder per unfinished step and cannot return a successful build with incomplete or stale checkpoints.
+The tool rejects attempts to complete a later or unknown step. Application failures return diagnostics to the same builder session for repair, including failures encountered while preparing application fixtures. A failed step keeps dependent work locked. The builder receives another prompt when a check attempt advances, even if it remains on the same step; ignoring the checkpoint tool receives only one reminder without new check evidence.
+
+Three failed check attempts in one builder invocation block the step. Repeating an identical failure on unchanged source stops after the second attempt with `no_progress`. Environment, provider, or incorrect-test failures block immediately instead of inviting application changes. Blocked application failures retain their application classification; reaching a repair limit does not become a provider failure. Explicit resume refreshes the attempt budget while retaining history. Incomplete or stale checkpoints cannot return a successful build.
+
+Host checks may attach structured operation, expected behavior, and observed behavior to an error. This classification takes precedence over keywords in application logs. An unexpected application HTTP response or invalid response contract is repairable; invalid operator fixture configuration and transport failures remain external blockers. Test setup is a failure location, not a cause. Browser setup failures preserve the successful checks already completed, and no browser assertions are claimed to have run when setup failed.
+
+Feedback and saved checkpoint status include the tested revision, failing checks, failure fingerprint, remaining attempts, and stop reason. The builder repairs application code without changing acceptance tests or host verification infrastructure. Existing independent test review and final verification remain required.
 
 ## Checks and evidence
 

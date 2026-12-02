@@ -8,7 +8,7 @@ import { assertSupabaseAdminKey, assertSupabasePublishableKey, readSupabaseConfi
 import { listFiles } from "../files.ts";
 import { readJson, loadSpec } from "../state.ts";
 import { ConnectionStore, ENVIRONMENTS, type Provider, type TargetEnvironment } from "./store.ts";
-import { DeploymentManager, type DeployConfig } from "../deploy/index.ts";
+import { DeploymentManager, validateDeployConfig, type DeployConfig } from "../deploy/index.ts";
 import { VercelDeploymentManager, validateVercelConfig, type VercelDeployConfig } from "../deploy/vercel.ts";
 import { loadVerifiedArtifact } from "../runs/artifacts.ts";
 import type { Lease, RunStore } from "../runs/store.ts";
@@ -399,15 +399,19 @@ export class ProjectConnections {
     return summary;
   }
 
-  // Prefer the locally connected Vercel project without putting its token in project configuration.
+  // Honor an explicit SSH target before falling back to the connected Vercel project.
   private target(): (DeployConfig & { provider?: "ssh" }) | VercelDeployConfig {
     const saved = this.secrets.read();
+    const legacy = readJson<(DeployConfig & { provider?: "ssh" }) | VercelDeployConfig>(join(this.o.projectDir, ".builder", "deploy.json"));
+    if (legacy?.provider === "ssh") {
+      validateDeployConfig(legacy);
+      return legacy;
+    }
     if (saved.vercel) {
       const { projectId, teamId, productionUrl } = saved.vercel;
       return { provider: "vercel", projectId, teamId, productionUrl };
     }
-    const legacy = readJson<(DeployConfig & { provider?: "ssh" }) | VercelDeployConfig>(join(this.o.projectDir, ".builder", "deploy.json"));
-    if (!legacy || legacy.provider === "vercel" && saved.disabled?.includes("vercel")) throw new Error("Deployment is unconfigured. Open Connections to configure Vercel.");
+    if (!legacy || legacy.provider === "vercel" && saved.disabled?.includes("vercel")) throw new Error("Deployment is unconfigured. Configure Vercel in Connections or an SSH target in .builder/deploy.json.");
     return legacy;
   }
 }

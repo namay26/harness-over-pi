@@ -48,6 +48,33 @@ describe("review feedback work queue", () => {
     await queue.close();
   });
 
+  it("resumes waiting work from browser feedback without sending continue to the planner", async () => {
+    const activity = new ProjectActivity(projectDir());
+    const calls: { text: string; id: string; resuming: boolean }[] = [];
+    const queue = new ProjectQueue(activity, async (text, ctx) => {
+      calls.push({ text, id: ctx.id, resuming: ctx.resuming });
+      return ctx.resuming ? "complete" : "waiting";
+    });
+    queue.enqueue("Build notes");
+    await queue.idle();
+    const original = calls[0].id;
+    activity.queueFeedback("continue");
+    await queue.idle();
+    expect(calls).toEqual([{ text: "Build notes", id: original, resuming: false }, { text: "Build notes", id: original, resuming: true }]);
+    expect(activity.runs.getRun(original)?.status).toBe("complete");
+    await queue.close();
+  });
+
+  it("normalizes browser continuation when the earlier build failed", async () => {
+    const activity = new ProjectActivity(projectDir());
+    const calls: string[] = [];
+    const queue = new ProjectQueue(activity, async text => { calls.push(text); });
+    activity.queueFeedback("continue");
+    await queue.idle();
+    expect(calls).toEqual(["continue"]);
+    await queue.close();
+  });
+
   it("persists queued feedback across review restarts", () => {
     const dir = projectDir();
     const first = new ProjectActivity(dir);

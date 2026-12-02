@@ -15,14 +15,14 @@ export class ProjectWorker {
   readonly recovered: boolean;
   onLost?: (error: Error) => void;
 
-  constructor(readonly store: RunStore, ttlMs = 30_000) {
+  constructor(readonly store: RunStore, private ttlMs = 30_000) {
     const previous = store.currentLease();
     if (previous && processAlive(previous.pid)) throw new Error(`Project is owned by process ${previous.pid}; use its review page or stop it before starting another worker.`);
     this.recovered = !!previous || store.pending().some((run) => run.status === "running" || run.status === "interrupted");
     if (previous && previous.expiresAt > Date.now()) store.release(previous);
     this.lease = store.acquire(randomUUID(), ttlMs, process.pid);
     this.heartbeatTimer = setInterval(() => {
-      try { this.lease = store.heartbeat(this.lease, ttlMs); }
+      try { this.lease = store.renewOwnedLease(this.lease, ttlMs); }
       catch (error) {
         this.lost = error as Error;
         clearInterval(this.heartbeatTimer);
@@ -39,6 +39,9 @@ export class ProjectWorker {
 
   assert(): void {
     if (this.lost) throw this.lost;
+    if (this.lease.expiresAt <= Date.now() + this.ttlMs / 3) {
+      this.lease = this.store.renewOwnedLease(this.lease, this.ttlMs);
+    }
     this.store.assertLease(this.lease);
   }
 

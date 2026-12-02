@@ -250,7 +250,10 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
         o.onTool?.("no reply from the model, cancelling the request");
         void session.abort();
       });
-      const unwatch = session.subscribe((event) => watch.see(event.type));
+      const unwatch = session.subscribe((event) => {
+        if (event.type === "tool_execution_start" || event.type === "tool_execution_end") watch.see(event.type, event.toolCallId);
+        else watch.see(event.type);
+      });
       try {
         await session.prompt(text);
       } finally {

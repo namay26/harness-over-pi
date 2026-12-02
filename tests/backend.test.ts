@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, rmSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { recommendBackend, withBackend } from "../src/backend/recommend.ts";
@@ -12,6 +12,17 @@ import { spec } from "./helpers.ts";
 import type { BackendRequirements } from "../src/types.ts";
 
 const requirements: BackendRequirements = { dataModel: "relational", transactions: false, uploads: false, realtime: false, backgroundJobs: false, services: [] };
+
+it.each(["postgres", "supabase"] as const)("does not resurrect removed %s recipe routes during repair preparation", async provider => {
+  const project = createProject(`relocated-auth-${provider}`, projectDir());
+  const approved = spec([], { needsAccounts: true, backendRequirements: { ...requirements, provider } });
+  await prepareBackend(project.dir, approved);
+  const original = join(project.appDir, "src/app/sign-in/page.tsx");
+  expect(existsSync(original)).toBe(true);
+  rmSync(original);
+  await prepareBackend(project.dir, approved);
+  expect(existsSync(original)).toBe(false);
+});
 
 describe("backend recommendations", () => {
   it("recommends relational transactions for bookings and inventory", () => {

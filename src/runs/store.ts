@@ -164,6 +164,19 @@ export class RunStore {
     });
   }
 
+  // Renew this process's ownership after sleep only if no newer owner has acquired it.
+  renewOwnedLease(lease: Lease, ttlMs: number): Lease {
+    return this.transaction(() => {
+      const current = this.currentLease();
+      if (!current || lease.pid !== process.pid || current.pid !== process.pid || current.owner !== lease.owner || current.epoch !== lease.epoch) {
+        throw new Error("Execution lease was lost or expired.");
+      }
+      const expiresAt = this.expiry(ttlMs);
+      this.db.prepare("UPDATE lease SET expires_at=? WHERE singleton=1").run(expiresAt);
+      return { ...lease, expiresAt };
+    });
+  }
+
   assertLease(lease: Lease): void {
     const current = this.currentLease();
     if (!current || current.owner !== lease.owner || current.epoch !== lease.epoch || current.expiresAt <= this.now()) {

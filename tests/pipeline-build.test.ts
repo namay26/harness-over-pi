@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BudgetExhausted } from "../src/budget.ts";
 import { handleMessage } from "../src/pipeline.ts";
-import { loadState } from "../src/state.ts";
+import { classifyTask } from "../src/orchestration/policy.ts";
+import { CheckFailure } from "../src/orchestration/failures.ts";
+import { loadState, saveSpec, saveState } from "../src/state.ts";
 import type { CheckResult } from "../src/verify/basic.ts";
 import { fakeAgents, fakeChecks, fakeTests, fakeUI, projectDir } from "./fakes.ts";
 import { area, spec } from "./helpers.ts";
@@ -10,6 +12,17 @@ const settled = spec([area("users", { builtDifferently: false })]);
 const bad: CheckResult = { ok: false, step: "tsc", output: "type error here" };
 
 describe("build stage", () => {
+  it("preserves application classification when checkpoint repair reaches its stop limit", async () => {
+    const dir = projectDir();
+    const fake = fakeAgents([settled]);
+    fake.agents.build = async () => { throw new CheckFailure("Builder checkpoints incomplete: no_progress", "application", {
+      operation: "Typecheck", expected: "Compiles", observed: "Missing export",
+    }); };
+    await expect(handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, tests: fakeTests(), checks: fakeChecks().checks }, "Build tracker")).rejects.toThrow("no_progress");
+    expect(loadState(dir).failure).toMatchObject({ kind: "application", recovery: "builder" });
+    expect(loadState(dir).stage).toBe("build");
+  });
+
   it("prepares development before checks and test schema before browser verification", async () => {
     const dir = projectDir();
     const fake = fakeAgents([settled]);
@@ -91,6 +104,31 @@ describe("build stage", () => {
     expect(fake.specCalls).toHaveLength(0);
     expect(fake.builds()).toBe(1);
     expect(loadState(dir).stage).toBe("done");
+  });
+
+  it.each(["continue", "Feedback on preview revision abc123:\ncontinue"])("repairs a stale discussion route before resuming: %s", async message => {
+    const dir = projectDir();
+    saveSpec(dir, settled);
+    saveState(dir, { ...loadState(dir), stage: "build", specVersion: 1, messages: ["Build tracker"],
+      task: { ...classifyTask("Build tracker", settled), route: "discussion", checks: "none", capabilityBudget: 2 } });
+    const fake = fakeAgents([]);
+    fake.agents.build = async () => {
+      expect(loadState(dir).task).toMatchObject({ route: "feature", checks: "full", capabilityBudget: 5 });
+    };
+    await handleMessage({ dir, agents: fake.agents, ui: fakeUI().ui, checks: fakeChecks().checks, tests: fakeTests() }, message);
+    expect(fake.specCalls).toEqual([]);
+    expect(loadState(dir).stage).toBe("done");
+  });
+
+  it("preserves an unfinished build's task when the planner only replies", async () => {
+    const dir = projectDir();
+    saveSpec(dir, settled);
+    const task = classifyTask("Build tracker", settled);
+    saveState(dir, { ...loadState(dir), stage: "build", specVersion: 1, messages: ["Build tracker"], task });
+    await handleMessage({ dir, agents: fakeAgents([{ reply: "The plan is saved." }]).agents, ui: fakeUI().ui,
+      checks: fakeChecks().checks, tests: fakeTests() }, "Tell me the current implementation status");
+    expect(loadState(dir).stage).toBe("build");
+    expect(loadState(dir).task).toEqual(task);
   });
 
   it("keeps the stage when a follow-up is only a question", async () => {

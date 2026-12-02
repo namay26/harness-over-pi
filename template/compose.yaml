@@ -80,6 +80,7 @@ services:
     command: npx --no-install next start -H 0.0.0.0 -p 3000
     environment:
       HOME: /tmp
+      HARNESS_TEST_MODE: "1"
       DATABASE_URL: postgres://app:app@db:5432/app_test
       NEXT_TELEMETRY_DISABLED: "1"
       BETTER_AUTH_SECRET_FILE: /run/secrets/auth-secret

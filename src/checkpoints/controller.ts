@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { captureSource, type SourceSnapshot } from "../preview/source.ts";
 import { assertExecution, executionFor } from "../runs/context.ts";
-import { loadCheckpoints, saveCheckpoints } from "../state.ts";
+import { loadCheckpoints, saveCheckpoints, loadState } from "../state.ts";
 import { planSteps, validateSteps } from "../spec/steps.ts";
-import { classifyFailure } from "../orchestration/failures.ts";
+import { CheckFailure, classifyFailure } from "../orchestration/failures.ts";
 import { textResult } from "../agents/shared.ts";
 import type { Spec } from "../types.ts";
 import { runCheckpointChecks, type CheckpointInput } from "./runner.ts";
@@ -32,7 +32,7 @@ export function createCheckpoints(o: {
   if (problems.length) throw new Error(`Invalid checkpoint plan: ${problems.join("; ")}`);
   const snapshot = () => captureSource(join(o.projectDir, "app"));
   const execution = executionFor(o.projectDir);
-  const job = createHash("sha256").update(JSON.stringify([execution?.id, o.spec, o.changes])).digest("hex");
+  const job = createHash("sha256").update(JSON.stringify([loadState(o.projectDir).specVersion, o.spec, o.changes])).digest("hex");
   const saved = loadCheckpoints(o.projectDir);
   const state: CheckpointState = saved?.job === job ? saved : {
     job, steps: planSteps(o.spec).map(plan => ({ plan, status: "pending", attempts: [] })),
@@ -55,7 +55,17 @@ export function createCheckpoints(o: {
   persist();
 
   const status = () => ({
-    steps: state.steps.map(step => ({ id: step.plan.id, objective: step.plan.objective, status: step.status, revision: step.revision })),
+    steps: state.steps.map(step => {
+      const latest = step.attempts.at(-1);
+      return { id: step.plan.id, objective: step.plan.objective, status: step.status, revision: step.revision,
+        attempts: attempts.get(step.plan.id) ?? 0,
+        ...((step.status === "failed" || step.status === "blocked") && latest ? { failure: {
+          kind: latest.failureKind ?? "application", revision: latest.revision,
+          checks: latest.checks.filter(check => check.status === "fail"), fingerprint: latest.fingerprint,
+          attempts_remaining: Math.max(0, MAX_ATTEMPTS - (attempts.get(step.plan.id) ?? 0)), stop_reason: latest.stopReason,
+        } } : {}),
+      };
+    }),
     next_step: activate()?.plan.id ?? null,
     coverage: "Checkpoint passes are provisional; final independent verification remains required.",
   });
@@ -108,8 +118,9 @@ export function createCheckpoints(o: {
         } catch (error) {
           combined?.throwIfAborted();
           assertExecution(o.projectDir);
-          const message = (error as Error).message;
-          report = { checks: [{ name: "checkpoint execution", status: "fail", evidence: message.slice(-4000) }], failureKind: classifyFailure(message).kind };
+          const failure = error instanceof Error ? error : new Error(String(error));
+          report = { checks: [{ name: "checkpoint execution", status: "fail", evidence: failure.message.slice(-4000),
+            ...(failure instanceof CheckFailure ? { detail: failure.evidence } : {}) }], failureKind: classifyFailure(failure).kind };
         }
         combined?.throwIfAborted();
         assertExecution(o.projectDir);
@@ -122,8 +133,14 @@ export function createCheckpoints(o: {
           report.checks.push({ name: "source stability", status: "fail", evidence: "Source changed during checkpoint checks; retry against stable source." });
         }
         const failed = report.checks.some(check => check.status === "fail");
+        if (failed) report.failureKind ??= "application";
+        report.fingerprint = failed ? createHash("sha256").update(JSON.stringify(report.checks
+          .filter(check => check.status === "fail").map(check => [check.name, check.detail ?? check.evidence]))).digest("hex").slice(0, 16) : undefined;
+        const previous = step.attempts.at(-2);
+        const noProgress = count > 1 && previous?.revision === testedRevision && previous.fingerprint === report.fingerprint;
         const external = report.failureKind && report.failureKind !== "application";
-        step.status = failed ? external || count >= MAX_ATTEMPTS ? "blocked" : "failed" : "passed";
+        report.stopReason = failed ? external ? "external_blocker" : noProgress ? "no_progress" : count >= MAX_ATTEMPTS ? "attempt_limit" : undefined : undefined;
+        step.status = failed ? report.stopReason ? "blocked" : "failed" : "passed";
         Object.assign(attempt, report, { revision: testedRevision, durationMs: Date.now() - attempt.at });
         if (!failed) {
           for (const previous of state.steps.slice(0, index + 1)) previous.revision = testedRevision;
@@ -135,6 +152,7 @@ export function createCheckpoints(o: {
         return {
           ...textResult(JSON.stringify({ step_id, status: step.status, revision: testedRevision, checks: report.checks,
             failureKind: report.failureKind, attempts_remaining: Math.max(0, MAX_ATTEMPTS - count),
+            fingerprint: report.fingerprint, stop_reason: report.stopReason,
             next_action: step.status === "blocked" ? "resolve_blocker_then_resume" : failed ? "repair_current_step" : "continue", ...status() })),
           isError: failed, ...(!failed || step.status === "blocked" ? { terminate: true } : {}),
         };

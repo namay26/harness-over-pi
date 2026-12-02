@@ -1,3 +1,4 @@
+import { prepareTestActors } from "./actors.ts";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { listFiles } from "../files.ts";
@@ -20,6 +21,9 @@ export function lintTests(e2eDir: string): string[] {
     if (bypass) problems.push(`${name}: test.${bypass[1]} is not allowed`);
     if (/\bpage\.request\b|\bfetch\s*\(|\brequest\.(get|post|put|patch|delete)\b/.test(body)) {
       problems.push(`${name}: calls the app's API directly; do everything through the page`);
+    }
+    if (/\b(?:page|otherPage)\.goto\s*\(\s*["'`](?:https?:\/\/[^/]+)?\/api(?:\/|\?|["'`])/.test(body)) {
+      problems.push(`${name}: navigates directly to an API; use visible application controls and host-managed fixtures`);
     }
     if (body.includes("@playwright/test")) problems.push(`${name}: import test and expect from "../fixtures"`);
     if (/\bnewContext\b/.test(body)) problems.push(`${name}: use the otherPage fixture for a second user`);
@@ -104,6 +108,7 @@ async function runTestFile(dir: string, file: string, exec: typeof compose, ids?
   const reportFile = join(dir, "e2e", "results.json");
   rmSync(reportFile, { force: true });
   await emptyTestTables(dir, exec);
+  await prepareTestActors(dir, exec);
   const { output } = await exec(
     dir, ["run", "--rm", "-T", "e2e", "npx", "--no-install", "playwright", "test", file, ...(ids ? ["--grep", `\\[(?:${ids.join("|")})\\]`] : [])], { timeoutMs: 900_000 });
   if (!existsSync(reportFile)) throw new Error(`The tests did not produce a report:\n${output.slice(-2000)}`);

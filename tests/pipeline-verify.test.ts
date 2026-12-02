@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { reviewExternalTestChanges, verifyDeliverables } from "../src/verify/stage.ts";
 import { handleMessage } from "../src/pipeline.ts";
 import { loadState } from "../src/state.ts";
 import type { Result } from "../src/types.ts";
@@ -74,5 +75,51 @@ describe("verify stage", () => {
     expect(r.state.stage).toBe("verify");
     expect(r.said).toMatch(/D1.*untested/);
     expect(r.said).not.toContain("Done");
+  });
+});
+
+
+// Keep external repair tests on real archived source rather than caller-supplied approval flags.
+function externalRepair() {
+  const dir = projectDir();
+  const original = join(dir, "original-tests");
+  const tests = join(dir, "e2e", "tests");
+  mkdirSync(original, { recursive: true }); mkdirSync(tests, { recursive: true }); mkdirSync(join(dir, "app"));
+  const source = (label: string) => `import {test,expect} from "../fixtures"; test("[D1] persists",async({page})=>{await page.getByRole("button",{name:"${label}"}).click();await expect(page.getByText("Saved")).toBeVisible();await page.reload();await expect(page.getByText("Saved")).toBeVisible();});`;
+  writeFileSync(join(original, "d1.spec.ts"), source("Mark"));
+  writeFileSync(join(tests, "d1.spec.ts"), source("Check"));
+  writeFileSync(join(dir, "app", "code.ts"), "original source");
+  const agents = fakeAgents([settled]).agents;
+  const review = vi.fn(async () => ({ approved: true, reason: "Selector corrected; behavior and persistence checks retained." }));
+  agents.reviewTests = review;
+  const deps = { dir, agents, ui: fakeUI().ui, checks: fakeChecks().checks, tests: fakeTests([pass]) };
+  return { dir, original, tests, source, review, deps };
+}
+
+describe("operator test repair review", () => {
+  it("reuses review only for identical source, tests and supporting evidence", async () => {
+    const p = externalRepair();
+    const support = [{ name: "host fixture", before: "", after: "fixture v1" }];
+    expect((await reviewExternalTestChanges(p.deps, settled, p.original, fail, support)).approved).toBe(true);
+    await reviewExternalTestChanges(p.deps, settled, p.original, fail, support);
+    expect(p.review).toHaveBeenCalledTimes(1);
+    writeFileSync(join(p.dir, "app", "code.ts"), "changed source");
+    await reviewExternalTestChanges(p.deps, settled, p.original, fail, support);
+    expect(p.review).toHaveBeenCalledTimes(2);
+    await reviewExternalTestChanges(p.deps, settled, p.original, fail, [{ ...support[0], after: "fixture v2" }]);
+    expect(p.review).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects mid-review source changes and keeps the observed suite behind review", async () => {
+    const p = externalRepair();
+    p.review.mockImplementationOnce(async () => {
+      writeFileSync(join(p.tests, "d1.spec.ts"), p.source("Another selector"));
+      return { approved: true, reason: "Original candidate accepted." };
+    });
+    const rejected = await reviewExternalTestChanges(p.deps, settled, p.original, fail);
+    expect(rejected).toMatchObject({ approved: false, reason: expect.stringContaining("changed during") });
+    p.deps.agents.reviewTests = async () => ({ approved: false, reason: "Current tests have not been independently accepted." });
+    const results = await verifyDeliverables(p.deps, settled);
+    expect(results[0]).toMatchObject({ status: "untested", evidence: expect.stringContaining("Test rewrite not accepted") });
   });
 });

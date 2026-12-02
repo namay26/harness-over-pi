@@ -3,11 +3,42 @@ import { once } from "node:events";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RunStore } from "../src/runs/store.ts";
 import { ProjectWorker } from "../src/runs/worker.ts";
 
 describe("project worker recovery", () => {
+  it("resumes authorization after sleep before the next heartbeat", () => {
+    let time = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+    const store = new RunStore(mkdtempSync(join(tmpdir(), "worker-sleep-")));
+    const worker = new ProjectWorker(store);
+    try {
+      const first = worker.token();
+      time += 120_000;
+      expect(() => worker.assert()).not.toThrow();
+      expect(worker.token()).toMatchObject({ owner: first.owner, epoch: first.epoch });
+      expect(worker.token().expiresAt).toBeGreaterThan(time);
+      time += 120_000;
+      store.acquire("replacement", 30_000);
+      expect(() => worker.assert()).toThrow("lost or expired");
+    } finally { worker.close(); store.close(); clock.mockRestore(); }
+  });
+
+  it("renews after sleep when the heartbeat runs first", () => {
+    vi.useFakeTimers();
+    const store = new RunStore(mkdtempSync(join(tmpdir(), "worker-heartbeat-")));
+    const worker = new ProjectWorker(store);
+    const lost = vi.fn();
+    worker.onLost = lost;
+    try {
+      vi.setSystemTime(Date.now() + 120_000);
+      vi.advanceTimersByTime(10_000);
+      expect(() => worker.assert()).not.toThrow();
+      expect(lost).not.toHaveBeenCalled();
+    } finally { worker.close(); store.close(); vi.useRealTimers(); }
+  });
+
   it("refuses a live worker then recovers its persisted run after an abrupt process kill", async () => {
     const dir = mkdtempSync(join(tmpdir(), "worker-kill-"));
     const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `

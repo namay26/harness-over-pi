@@ -15,6 +15,7 @@ import { ReferenceStore, referenceContext } from "../references/store.ts";
 import { createCheckpoints } from "../checkpoints/controller.ts";
 import { runCheckpointChecks } from "../checkpoints/runner.ts";
 import { ensureTestPackages } from "../verify/runner.ts";
+import { CheckFailure } from "../orchestration/failures.ts";
 
 const PROMPT = readFileSync(new URL("./prompts/builder.md", import.meta.url), "utf8");
 const DEFAULT_TIMEOUT_S = 300;
@@ -89,15 +90,25 @@ export function createBuilderAgent(o: {
         const progress = checkpoints.status();
         if (progress.steps.some(step => step.status === "blocked")) break;
         const id = progress.next_step ?? progress.steps.at(-1)!.id;
-        if (reminders.has(id)) break;
-        reminders.add(id);
-        await session.run(`Implement only checkpoint ${id}, repair any reported failure, then call complete_step. If all steps passed but source changed, revalidate the final step. Progress: ${JSON.stringify(progress)}`);
+        const step = progress.steps.find(step => step.id === id)!;
+        const reminder = `${id}:${step.attempts}`;
+        if (reminders.has(reminder)) break;
+        reminders.add(reminder);
+        await session.run(`Implement only checkpoint ${id}: ${progress.steps.find(step => step.id === id)?.objective}. Leave later steps for their own prompts. Repair any reported failure and call complete_step before starting other work. If all steps passed but source changed, revalidate the final step. Progress: ${JSON.stringify(progress)}`);
       }
-      if (appHash() === before) {
+      if (appHash() === before && !checkpoints.status().steps.some(step => step.status === "blocked")) {
         await session.run("You have not changed any file. Make the change now using the write and edit tools, then call complete_step for the active or final step.");
         if (appHash() === before) throw new Error("The builder finished without changing the app. Try again or change the model.");
       }
-      if (!checkpoints.complete()) throw new Error(`Builder checkpoints incomplete; resolve failures and continue. ${JSON.stringify(checkpoints.status())}`);
+      if (!checkpoints.complete()) {
+        const progress = checkpoints.status();
+        const failure = progress.steps.find(step => step.failure)?.failure;
+        const message = `Builder checkpoints incomplete; resolve failures and continue. ${JSON.stringify(progress)}`;
+        if (failure) throw new CheckFailure(message, failure.kind, failure.checks[0]?.detail ?? {
+          operation: `Checkpoint ${progress.next_step}`, expected: "All required checks pass", observed: failure.checks.map(check => check.evidence).join("\n"),
+        });
+        throw new Error(message);
+      }
     };
 
     try {
@@ -121,7 +132,7 @@ export function createBuilderAgent(o: {
         ? `Change the existing app. What changed:\n${changes}\n\nThe full spec now:\n${describeSpec(spec)}\n\nCurrent files:\n`
         : `Build this app.\n\n${describeSpec(spec)}\n\nThe starter files, so you do not need to read them:\n`;
       await mustChange(interrupted
-        ? `You were interrupted partway. Do not read files again that you have already seen. Finish, then run the checks.\n\n${describeSpec(spec)}`
+        ? `You were interrupted partway. Continue only the active checkpoint. Do not implement later steps or reread unchanged files already in context. Fix outstanding compiler errors and call complete_step before proceeding.\n\n${describeSpec(spec)}`
         : task + fileBlocks(appDir, STARTER_FILES), before);
       rmSync(marker);
     } finally {
