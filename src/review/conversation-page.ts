@@ -62,20 +62,21 @@ function traceGroup(events, state) {
 // Offer editable starter prompts without submitting a request automatically.
 function emptyConversation() {
   const empty = node('div', 'empty-chat');
-  empty.append(node('strong', '', 'What will you build today?'),
+  empty.append(node('div','welcome-symbol','✦'),node('span','welcome-eyebrow','FROM IDEA TO SOMETHING REAL'),node('strong', '', 'What will you build today?'),
     node('p', '', 'Start with an idea. We’ll plan it together and bring it to life.'));
   const suggestions = node('div', 'suggestions');
   for (const [label, prompt] of [
     ['A private notes app', 'Build a personal notes app with Supabase authentication and private notes.'],
     ['Plan a dashboard', 'Help me plan a dashboard for my project.'],
-    ['Explore my project', 'Explain the current project and suggest the next improvement.'],
+    ['A library tracker', 'Build a library tracker with private accounts, books and reading status.'],
   ]) {
     const button = node('button', '', label);
     button.type = 'button';
     button.dataset.suggestion = prompt;
     suggestions.append(button);
   }
-  empty.append(suggestions);
+  const connect = node('button','connect-start','Connect Supabase & Vercel →');connect.type='button';connect.addEventListener('click',()=>el('open-connections').click());
+  empty.append(suggestions,connect,node('small','muted','Connect your tools now, or start with an idea.'));
   return empty;
 }
 
