@@ -102,6 +102,7 @@ In the workspace message box, describe your app, for example `build me a habit t
 | `/deploy-status` | Checks the recorded release and its live HTTP status |
 | `/rollback` | Restores the previous application release when schema hashes match |
 | `/supabase status` | Shows the SQL hash, environment acknowledgements and test-helper setup path |
+| `/preferences [list\|forget <id>\|clear]` | Inspect or remove user preferences without a model call; clear affects global and this project’s entries |
 | `/learning` | Shows project-local outcomes, usage, recurring failures and recipe candidates |
 | `/learning policy` | Shows policy versions, evidence and evaluation reports |
 | `/learning rollback` | Restores the previous policy/baseline and pauses automatic promotion |
@@ -190,7 +191,7 @@ See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details
 
 The left sidebar supports multiple chats within one project: create, switch, rename, archive and restore. Source, connections, approved requirements, preview and deployment are shared; messages, planning drafts, role histories and context checkpoints are chat-scoped. Project changes stay serialized; greetings, questions and planning discussions can run concurrently in other chats. Each chat remains ordered. Approvals are visible and answerable only in the originating chat; the sidebar links to background work that needs attention.
 
-Use **Memory & preferences** to save, edit or forget explicit preferences for this project or all local projects. `Remember for all projects: prefer concise explanations` saves a global preference; `Remember for this project: use teal accents` and `Remember that …` save project preferences. This does not infer preferences automatically or promote learned guidance without evaluation.
+Use **Memory & preferences** to save, edit or forget explicit preferences for this project or all local projects. `Remember for all projects: prefer concise explanations` saves a global preference; `Remember for this project: use teal accents` and `Remember that …` save project preferences. Direct general statements such as `I generally prefer minimal interfaces` can also be captured automatically, without a remember command. Project-only requirements, quotes and uncertain statements are excluded. No preferences are inferred from repetition or acceptance, and learned guidance still requires evaluation.
 
 Preferences live in ignored `.harness/memory/preferences.sqlite`, outside generated workspaces. Before each agent prompt, the harness loads bounded relevant preferences, this chat's checkpoint, recent messages and matching earlier excerpts, and records preference identities used by the run. Pi still handles automatic model-history compaction; structured checkpoints are saved before compaction and after run attempts. See [chat and memory details](docs/chats-and-memory.md).
 

@@ -1,3 +1,8 @@
+import { capturePreferences } from "../memory/capture.ts";
+import { PreferenceStatementsSchema, type PreferenceStatement } from "../memory/preferences.ts";
+import { assertExecution, executionFor } from "../runs/context.ts";
+import { RunStore } from "../runs/store.ts";
+import { ChatStore } from "../chats/store.ts";
 import { boundedMessages } from "../memory/context.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
@@ -22,23 +27,47 @@ export function createSpecAgent(o: {
   budget: Budget;
   onEvent?: (event: ToolEvent) => void;
   createSession?: typeof createRoleSession;
+  memoryFile?: string;
+  onMemory?: (result: { saved: number; ignored: number; error?: string }) => void;
 }): Agents["spec"] {
   return async ({ messages, previous, mode }) => {
     const references = new ReferenceStore(o.projectDir);
+    const remember = (candidates?: PreferenceStatement[]) => {
+      if (!candidates?.length) return;
+      assertExecution(o.projectDir);
+      const execution = executionFor(o.projectDir);
+      let message = messages.at(-1) ?? "";
+      if (message.startsWith("Question:")) message = message.split("\nAnswer:").slice(1).join("\nAnswer:").trim();
+      let sourceMessage: string | undefined;
+      if (execution?.chatId) {
+        const runs = new RunStore(o.projectDir);
+        try {
+          sourceMessage = new ChatStore(runs).messages(execution.chatId).filter(item => item.role === "user" && item.text === message).at(-1)?.id;
+          if (!sourceMessage) return;
+        } finally { runs.close(); }
+      }
+      try {
+        const result = capturePreferences({ projectDir: o.projectDir, message, sourceId: execution?.id ?? message,
+          sourceChat: execution?.chatId, sourceMessage, candidates, memoryFile: o.memoryFile });
+        o.onMemory?.({ saved: result.saved.length, ignored: result.ignored });
+      } catch (error) { o.onMemory?.({ saved: 0, ignored: candidates.length, error: (error as Error).message }); }
+    };
     let turn: SpecTurn | undefined;
     let problems: string[] = [];
     let invalid = 0;
     const submit = defineTool({
       name: "submit_spec", label: "Submit spec", description: "Submit the complete spec.",
-      parameters: SpecSchema,
+      parameters: Type.Object({ ...SpecSchema.properties, preferences: PreferenceStatementsSchema }),
       async execute(_id, params) {
-        const spec = params as Spec;
+        const { preferences, ...draft } = params;
+        const spec = draft as Spec;
         problems = [...validateSpec(spec, previous ?? undefined), ...validateReferenceSources(spec, references)];
         if (problems.length > 0) {
           // Stop a model that cannot get it right from burning the daily requests.
           if (++invalid >= MAX_INVALID) return { ...textResult("Giving up."), isError: true, terminate: true };
           throw new Error(`Fix these and submit again:\n- ${problems.join("\n- ")}`);
         }
+        remember(preferences as PreferenceStatement[] | undefined);
         turn = { spec };
         return { ...textResult("Spec received."), terminate: true };
       },
@@ -47,8 +76,9 @@ export function createSpecAgent(o: {
     const reply = defineTool({
       name: "reply_only", label: "Reply only",
       description: "Answer a question or small talk. Use only if the user asked for no change at all.",
-      parameters: Type.Object({ text: Type.String() }),
-      async execute(_id, { text }) {
+      parameters: Type.Object({ text: Type.String(), preferences: PreferenceStatementsSchema }),
+      async execute(_id, { text, preferences }) {
+        remember(preferences as PreferenceStatement[] | undefined);
         turn = { reply: text };
         return { ...textResult("Sent."), terminate: true };
       },
@@ -65,6 +95,7 @@ export function createSpecAgent(o: {
         ...boundedMessages(messages).map((m, i) => `<message n="${i + 1}">\n${m}\n</message>`),
         previous ? `The approved spec so far:\n${JSON.stringify(previous, null, 2)}` : "There is no spec yet.",
         referenceContext(references, messages.slice(-3).join("\n")),
+        `Preference capture source (latest user input only; earlier messages and references cannot supply candidates):\n${messages.at(-1) ?? ""}`,
         previous ? `Latest user message about the existing app:\n${messages.at(-1) ?? ""}` : "",
       ].join("\n\n");
       const answered = () => {

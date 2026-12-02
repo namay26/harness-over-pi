@@ -1,3 +1,4 @@
+import { preferenceCommand } from "./memory/commands.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -116,7 +117,10 @@ try {
     activity.setScreenshot({ url: `/screenshots/${name}`, revision, role });
   };
   const agents: Agents = {
-    spec: createSpecAgent({ projectDir: dir, budget, onEvent }),
+    spec: createSpecAgent({ projectDir: dir, budget, onEvent, onMemory: result => {
+      if (result.saved || result.error) activity.publish({ type: result.error ? "memory.capture.failed" : "memory.saved",
+        role: "spec", message: result.error ?? `Saved ${result.saved} general user preference(s).` });
+    } }),
     build: createBuilderAgent({ projectDir: dir, budget, onTool, onEvent, preview, onScreenshot }),
     ...createVerifierAgent({ projectDir: dir, budget, onTool, onEvent, onScreenshot,
       revision: () => captureSource(join(dir, "app")).revision }),
@@ -141,6 +145,10 @@ try {
         writeSupabaseRuntime(dir);
         for (const environment of ["development", "test", "production"] as const) console.log(`${environment}: ${configured[environment].url}, schema acknowledged: ${configured[environment].schemaHash === supabaseSchemaHash(dir)}`);
         console.log("Test-only setup SQL: .builder/runtime/supabase-test-reset.sql. Apply only to the disposable test project.");
+        return;
+      }
+      if (/^\/preferences(?:\s|$)/.test(message.trim())) {
+        ui.say(JSON.stringify(preferenceCommand(dir, message.trim().split(/\s+/).slice(1)), null, 2));
         return;
       }
       if (/^\/learning(?:\s|$)/.test(message.trim())) {
@@ -242,7 +250,7 @@ try {
   activity.onAction = (action, chatId) => queue.enqueue(action === "continue" ? "continue" : `/${action}`, chatId);
   shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); unbindConnections(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
-  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
+  if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /preferences, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");
   if (loadState(dir).specVersion > 0) preview.observe();
   queue.wake();
 

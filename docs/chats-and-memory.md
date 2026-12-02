@@ -16,7 +16,7 @@ Explicit chat commands accepted as natural messages:
 - `Remember for this project: use teal accents` — project preference.
 - `Remember that I prefer compact layouts` — project preference by default.
 
-Other messages are not mined for inferred preferences. Exact duplicate preferences are reused. Editing replaces the saved entry. Current explicit instructions and approved requirements take priority; project preferences override conflicting global preferences, and newer preferences override older conflicting preferences. Semantic conflict resolution is not automated; edit/forget conflicting entries in the panel. Do not place credentials in memory. Common credential-shaped values are rejected, but this is not a general secret detector.
+Direct general preference statements in ordinary messages can also be captured, as described below. Repetition, approval and silence do not establish preferences. Exact duplicate preferences are reused. Editing replaces the saved entry. Current explicit instructions and approved requirements take priority; project preferences override conflicting global preferences, and newer preferences override older conflicting preferences. Semantic conflict resolution is not automated; edit/forget conflicting entries in the panel. Do not place credentials in memory. Common credential-shaped values are rejected, but this is not a general secret detector.
 
 ## Parallel conversations
 
@@ -46,7 +46,7 @@ Agent histories use `.builder/sessions/chats/<chatId>/<role>`. The original chat
 
 Explicit preferences use `.harness/memory/preferences.sqlite`, with private local directory/file permissions, outside generated applications and Docker mounts. Global entries are shared across this local harness installation, not across users or machines. Project entries are keyed by absolute project path. Moving a project currently requires recreating its project-scoped preference assignments.
 
-Forgetting a preference removes it from future memory retrieval. It does not rewrite historic chat messages, role transcripts, or previous usage records. A fresh chat avoids carrying an old preference's original conversation context. This MVP has no hosted identity, cross-device sync, vector database, or autonomous preference inference.
+Forgetting a preference removes it from future memory retrieval. It does not rewrite historic chat messages, role transcripts, or previous usage records. A fresh chat avoids carrying an old preference's original conversation context. This MVP has no hosted identity, cross-device sync, vector database, or preference inference from observed behavior.
 
 ## Context management
 
@@ -67,3 +67,38 @@ The Memory panel shows preferences selected for the latest run and the saved che
 ## Validation
 
 Regression coverage includes legacy migration, scoped messages/drafts, cross-chat approval rejection, serialization and background replies, stale Continue rejection, archive/restore, preference scope and restart persistence, explicit remember requests, context selection/compaction hooks and HTTP origin protections. Parallel-lane tests also cover writer approval remaining intact, actor isolation across awaits, bounded concurrency, per-chat order, reader-only cancellation, interruption/resume and host mutation rejection. Browser checks use an isolated executor to exercise the UI and real persistence, including server restart. They make no model calls or cloud mutations. Existing checkpoint and deployment verification tests remain part of the full suite.
+
+
+## General statements without remember commands
+
+The planner can include up to three `preferences` candidates in either `reply_only` or `submit_spec`. There is no separate extraction agent or additional model call. Preference-only messages use the reply path and do not require an app spec. The host accepts only complete, exact statements in the latest user input, checks that production chat provenance refers to a user message in the active chat, and stores them globally. Preferences are separate from approved project requirements and evaluated technical guidance.
+
+Examples:
+
+| User input | Capture |
+|---|---|
+| I generally prefer minimal interfaces. | Global preference |
+| I prefer concise explanations. | Global preference |
+| Always use Postgres unless I ask otherwise. | Global conditional default, preserving the exception |
+| Use Postgres for this app. | Project requirement only |
+| I prefer this layout. | No general preference |
+| Maybe dark mode would look good. | No preference |
+| A quoted example of a preference | No preference |
+
+Extraction is model-assisted with conservative lexical checks, not a guarantee of perfect language understanding. The accepted forms include direct personal preferences, “my default is”, “by default, use”, and “always use”. Scoped, uncertain, quoted and code examples are rejected. Cropping a condition off a source statement is rejected. Unrecognized or ambiguous wording can be left unsaved; users can save or edit it in the panel. An explicit request not to save preferences in a message suppresses capture from that message. This does not establish a permanent account-wide opt-out setting.
+
+Each captured record retains its exact source statement, category, stable topic, source chat/message IDs, and creation/update timestamps. The Memory panel displays statement provenance and topics. Saved records reuse the existing bounded prompt-time retrieval, and selected identities remain recorded in run context. The current user request and approved project requirements take precedence; saving a default never modifies an existing app or grants permissions.
+
+Exact repeated statements are deduplicated. Different statements on the same topic leave existing memory unchanged unless the new statement contains an explicit replacement cue such as “now” or “instead”. A replacement requires exactly one matching automatically captured topic; manual entries are not overwritten by this path. Topic assignment is model-generated, so semantic conflict resolution is still limited. Inspect or edit ambiguous entries in the panel. Capture receipts are committed with updates, so replaying the same processed message after Forget does not recreate its record. A genuinely new explicit statement can save it again. Forget does not erase its historic chat text or prompt transcripts.
+
+Use these commands without model calls:
+
+```text
+/preferences
+/preferences forget <id>
+/preferences clear
+```
+
+For another terminal, run `npm run preferences -- <project> [list|forget <id>|clear]`. Clear removes global preferences and that project's private preferences; other projects' private entries remain. The shared SQLite store serializes updates and can be managed while the project worker is running. `HARNESS_MEMORY_FILE=/absolute/path/preferences.sqlite` selects an isolated user profile or test store; set it before starting the harness so UI, capture, commands, and retrieval use the same path. The existing database schema migrates in place, preserving manual entries and their creation timestamps.
+
+Tests exercise direct-statement extraction through actual planner tools with scripted model outputs, rejection boundaries, provenance, database migration, deduplication, replacement, forget/replay, cross-project sharing, and next-chat prompt construction. These are deterministic integration tests; no fresh provider-driven capture evaluation has been run.
