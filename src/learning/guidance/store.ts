@@ -45,7 +45,7 @@ export function guidanceHash(candidate: GuidanceCandidate): string {
 // Invalidate accepted reports when the local gate or session injection implementation changes.
 export function guidanceGateHash(): string {
   const files = ["./store.ts", "./session.ts", "./evaluate.ts", "../../agents/prompts/spec.md", "../../agents/prompts/builder.md",
-    "../../agents/prompts/verifier.md", "../../verify/basic.ts", "../../verify/runner.ts", "../../tools/policy.ts", "../../checkpoints/controller.ts", "../../checkpoints/runner.ts", "../../spec/steps.ts", "../../agents/builder.ts"];
+    "../../agents/prompts/verifier.md", "../../verify/basic.ts", "../../verify/runner.ts", "../../tools/policy.ts", "../../checkpoints/controller.ts", "../../checkpoints/runner.ts", "../../spec/steps.ts", "../../agents/builder.ts", "../../agents/session.ts", "../../memory/context.ts"];
   return sha(files.map(file => readFileSync(new URL(file, import.meta.url)).toString()).join("\0") + JSON.stringify(config));
 }
 

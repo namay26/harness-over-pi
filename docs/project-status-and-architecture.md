@@ -1,10 +1,14 @@
 # Pi Harness Project Status and Architecture
 
-Updated 30 November 2026, including the Connections UI and host-tool MVP.
+Updated 2 December 2026, including builder checkpoints, multiple chats and shared user preferences.
 
 The project is a local Lovable-style application builder controlled by a TypeScript harness over Pi. A user describes an app, reviews a plan, approves construction, watches a preview, and reviews browser verification results. The harness manages execution, permissions, recovery and deployment; the coding agents supply plans, application code and tests.
 
 The core build workflow, Supabase/Vercel Connections panel and registered host tools are implemented. Users can save existing provider credentials locally, test access, review Supabase SQL and authorize deployment of a verified artifact. Reviewed Supabase migrations now run through a host tool after exact SQL/target approval. Live cloud validation and complete real-model build reliability remain unfinished.
+
+## Chats and memory
+
+Multiple chats share one project's application source, approved requirements, preview and cloud connections. The sidebar scopes conversation, drafts, runs and approvals to a chat. One project worker serializes execution; switching chats does not interrupt work. Existing history migrates into the original chat. Global/project preferences are explicit user memory stored outside generated workspaces; learned guidance remains subject to its independent evaluation gate. Structured chat checkpoints are saved after attempts and before Pi compaction, and bounded context is retrieved before each agent prompt. See [implementation and limitations](chats-and-memory.md).
 
 ## How close we are to Lovable
 

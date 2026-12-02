@@ -1,3 +1,4 @@
+import { saveChatCheckpoint } from "../memory/context.ts";
 import { addMetric, newMetrics } from "../learning/metrics.ts";
 import { ProjectActivity } from "./activity.ts";
 import { bindExecution, type ExecutionContext } from "../runs/context.ts";
@@ -41,15 +42,16 @@ export class ProjectQueue {
     });
   }
 
-  enqueue(message: string): void {
+  enqueue(message: string, chatId = "main"): void {
+    if (this.activity.chats.get(chatId).archived) throw new Error("Restore the archived chat before submitting work.");
     if (this.stopped) throw new Error("The workspace worker stopped. Restart it before submitting another action.");
     this.worker.assert();
     if (!message.trim()) message = "continue";
     if (message.trim().toLowerCase() === "continue" && !this.running) {
-      const pending = this.activity.runs.pending().find((run) => run.status === "waiting" || run.status === "interrupted");
+      const pending = this.activity.runs.pending().find((run) => run.chatId === chatId && (run.status === "waiting" || run.status === "interrupted"));
       if (pending) { this.requestedResume = pending.id; this.wake(); return; }
     }
-    this.activity.runs.queue(message, "cli");
+    this.activity.runs.queue(message, "cli", undefined, undefined, chatId);
     this.wake();
   }
 
@@ -99,7 +101,7 @@ export class ProjectQueue {
       this.requestedResume = undefined;
       if (!next) return;
       if (next.status === "queued" && next.source === "cli" && next.message.trim().toLowerCase() === "continue") {
-        const prior = store.pending().find((run) => run.id !== next!.id && ["waiting", "interrupted"].includes(run.status));
+        const prior = store.pending().find((run) => run.id !== next!.id && run.chatId === next!.chatId && ["waiting", "interrupted"].includes(run.status));
         if (prior) {
           store.cancelPending(next.id, this.worker.token(), "Resumed the previous request.");
           next = prior;
@@ -107,7 +109,7 @@ export class ProjectQueue {
       }
       if (next.status === "queued" && (next.source === "feedback"
         || (!next.message.trim().startsWith("/") && next.message.trim().toLowerCase() !== "continue"))) {
-        for (const prior of store.pending().filter((run) => run.id !== next.id && ["waiting", "interrupted"].includes(run.status))) {
+        for (const prior of store.pending().filter((run) => run.id !== next.id && run.chatId === next.chatId && ["waiting", "interrupted"].includes(run.status))) {
           store.cancelPending(prior.id, this.worker.token(), "Superseded by a new request.");
         }
       }
@@ -119,10 +121,11 @@ export class ProjectQueue {
       this.activeCompletion = completion;
       const metrics = newMetrics();
       const context: QueuedExecution = {
-        metrics,
+        checkpoint: () => { if (this.options.projectDir) saveChatCheckpoint(this.options.projectDir, store, this.worker.token(), run.chatId ?? "main"); },
+        metrics, chatId: run.chatId ?? "main",
         observe: (event) => { addMetric(metrics, event); context.persist?.(); },
         persist: () => store.setValue(`attempt:${run.id}:${run.attempt}`, {
-          metrics, task: context.task, observation: context.observation, feedback: context.feedback,
+          contextUsed: context.contextUsed, metrics, task: context.task, observation: context.observation, feedback: context.feedback,
         }, this.worker.token()),
         id: run.id, run, resuming: run.attempt > 1, signal: this.controller.signal,
         authorize: () => this.worker.assert(),
@@ -152,6 +155,7 @@ export class ProjectQueue {
           }
           unbind();
           store.finish(run.id, this.worker.token(), status, failure);
+          if (this.options.projectDir) saveChatCheckpoint(this.options.projectDir, store, this.worker.token(), run.chatId ?? "main", failure);
           this.options.onFinished?.(run, context, status, failure);
           if (failure) this.activity.publish({ type: "task.failed", message: failure });
           this.activity.setBusy(false);

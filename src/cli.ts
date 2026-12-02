@@ -236,7 +236,7 @@ try {
       if (promoted) activity.publish({ type: "policy.promoted", message: `${promoted.id}: visual=${promoted.visualRoute}. Held-out routing replay passed; live quality is not measured.` });
     },
   });
-  activity.onAction = (action) => queue.enqueue(action === "continue" ? "continue" : `/${action}`);
+  activity.onAction = (action, chatId) => queue.enqueue(action === "continue" ? "continue" : `/${action}`, chatId);
   shutdown = async () => { await queue.close(); interactions.close(); await preview.close(); await review.close(); unbindConnections(); };
   console.log(`Project: ${dir} (${used()})\nReview: ${review.url}\nLive preview: ${preview.url}`);
   if (!webOnly) console.log("Describe the app. Commands: continue, /status, /preview, /import <local path>, /references, /runs, /cancel, /deploy, /deploy-status, /rollback, /supabase status, /learning, /guidance, /accept [run-id], /correct [run-id], /exit. Browser requests and answers are also available on the workspace page.");

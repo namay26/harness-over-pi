@@ -13,6 +13,7 @@ export interface Lease {
 export type RunStatus = "queued" | "running" | "waiting" | "interrupted" | "complete" | "failed" | "cancelled";
 
 export interface Run {
+  chatId?: string;
   id: string;
   message: string;
   source: "cli" | "feedback";
@@ -61,7 +62,7 @@ function encode(value: unknown): string {
 // Translate nullable SQLite fields to the public run record.
 function runRecord(row: Row): Run {
   return {
-    id: String(row.id), message: String(row.message), source: row.source as Run["source"],
+    chatId: String(row.chat_id ?? "main"), id: String(row.id), message: String(row.message), source: row.source as Run["source"],
     status: row.status as RunStatus, attempt: Number(row.attempt), createdAt: Number(row.created_at), updatedAt: Number(row.updated_at),
     ...(row.revision === null ? {} : { revision: String(row.revision) }),
     ...(row.owner === null ? {} : { owner: String(row.owner) }),
@@ -121,6 +122,10 @@ export class RunStore {
       CREATE INDEX IF NOT EXISTS runs_pending ON runs(status, created_at);
       CREATE INDEX IF NOT EXISTS events_run ON events(run_id, id);
     `);
+    if (!this.db.prepare("PRAGMA table_info(runs)").all().some(row => row.name === "chat_id")) {
+      try { this.db.exec("ALTER TABLE runs ADD COLUMN chat_id TEXT NOT NULL DEFAULT 'main'"); }
+      catch (error) { if (!this.db.prepare("PRAGMA table_info(runs)").all().some(row => row.name === "chat_id")) throw error; }
+    }
   }
 
   getValue<T>(key: string): T | undefined {
@@ -186,21 +191,22 @@ export class RunStore {
     return !lease || lease.expiresAt <= this.now();
   }
 
-  queue(message: string, source: Run["source"], revision?: string, id: string = randomUUID()): string {
+  queue(message: string, source: Run["source"], revision?: string, id: string = randomUUID(), chatId = "main"): string {
+    if (!/^(main|[a-f0-9-]{36})$/.test(chatId)) throw new Error("Invalid chat ID.");
     if (!message.trim() || message.length > 64_000 || !["cli", "feedback"].includes(source) || !id || id.length > 200) {
       throw new Error("Invalid queued request.");
     }
     return this.transaction(() => {
       const existing = this.getRun(id);
       if (existing) {
-        if (existing.message !== message || existing.source !== source || existing.revision !== revision) {
+        if (existing.message !== message || existing.source !== source || existing.revision !== revision || existing.chatId !== chatId) {
           throw new Error("Run ID already belongs to another request.");
         }
         return id;
       }
       const now = this.now();
-      this.db.prepare("INSERT INTO runs(id,message,source,revision,status,created_at,updated_at) VALUES(?,?,?,?,'queued',?,?)")
-        .run(id, message, source, revision ?? null, now, now);
+      this.db.prepare("INSERT INTO runs(id,message,source,revision,status,created_at,updated_at,chat_id) VALUES(?,?,?,?,'queued',?,?,?)")
+        .run(id, message, source, revision ?? null, now, now, chatId);
       return id;
     });
   }

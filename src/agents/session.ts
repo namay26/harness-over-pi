@@ -1,3 +1,4 @@
+import { contextExtension } from "../memory/context.ts";
 import {
   createAgentSession, createEditToolDefinition, createReadToolDefinition, createWriteToolDefinition,
   DefaultResourceLoader, type ExtensionAPI, ModelRuntime, SessionManager, SettingsManager, type ToolDefinition,
@@ -159,7 +160,9 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
   const execution = executionFor(o.projectDir);
   // The session lives in a harness folder so that nothing the builder writes is ever loaded by pi.
   const home = join(o.projectDir, ".builder");
-  const sessionDir = join(home, "sessions", o.role);
+  const chatId = execution?.chatId ?? "main";
+  if (!/^(main|[a-f0-9-]{36})$/.test(chatId)) throw new Error("Invalid agent chat scope.");
+  const sessionDir = chatId === "main" ? join(home, "sessions", o.role) : join(home, "sessions", "chats", chatId, o.role);
   mkdirSync(sessionDir, { recursive: true });
   mkdirSync(PI_HOME, { recursive: true });
 
@@ -201,7 +204,7 @@ export async function createRoleSession(o: RoleSessionOptions): Promise<RoleSess
     cwd: home, agentDir: PI_HOME, settingsManager,
     noExtensions: true, noSkills: true, noContextFiles: true, noPromptTemplates: true, noThemes: true,
     systemPrompt: `${o.systemPrompt}\n\n${runtime.instructions}`,
-    extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guidanceExtension(o.projectDir, o.role), guardExtension({
+    extensionFactories: [hideSessionFolder(o.containerRoot ?? "."), guidanceExtension(o.projectDir, o.role), contextExtension(o.projectDir, o.role), guardExtension({
       root: o.root, readable: o.readable, writable: o.writable, containerRoot: o.containerRoot, budget: o.budget, limits,
       onExhausted: (e) => { exhausted = e; }, onCapped: () => { capped = true; },
       signal: execution?.signal, onRequest: () => execution?.observe?.({ type: "request" }),

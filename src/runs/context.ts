@@ -5,6 +5,9 @@ import type { MetricEvent, RunMetrics } from "../learning/metrics.ts";
 import { resolve } from "node:path";
 
 export interface ExecutionContext {
+  chatId?: string;
+  checkpoint?(): void;
+  contextUsed?: { id: string; updatedAt: number }[];
   id: string;
   task?: TaskDecision;
   observation?: { verified: boolean; results: Result[]; repairs: number; failureKind?: FailureKind };

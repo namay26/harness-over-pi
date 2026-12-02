@@ -1,3 +1,4 @@
+import { boundedMessages } from "../memory/context.ts";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ export function createSpecAgent(o: {
     try {
       const prompt = [
         "Everything the user has said, oldest first:",
-        ...messages.map((m, i) => `<message n="${i + 1}">\n${m}\n</message>`),
+        ...boundedMessages(messages).map((m, i) => `<message n="${i + 1}">\n${m}\n</message>`),
         previous ? `The approved spec so far:\n${JSON.stringify(previous, null, 2)}` : "There is no spec yet.",
         referenceContext(references, messages.slice(-3).join("\n")),
         previous ? `Latest user message about the existing app:\n${messages.at(-1) ?? ""}` : "",

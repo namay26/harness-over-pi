@@ -1,3 +1,4 @@
+import { PreferenceStore } from "../memory/store.ts";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -11,6 +12,7 @@ interface Options {
   store: ReviewStore;
   projectDir: string;
   port?: number;
+  memoryFile?: string;
   references?: Pick<ReferenceStore, "list" | "import">;
   authorize?: () => void;
   onReferenceImported?: (reference: ReferenceSummary) => void;
@@ -49,6 +51,13 @@ function readJson(req: IncomingMessage, maxBytes = 8192): Promise<unknown> {
   });
 }
 
+// Accept only generated chat identities, leaving legacy clients on their original chat.
+function requestChat(value: Record<string, unknown>): string | undefined {
+  if (value.chatId === undefined) return undefined;
+  if (typeof value.chatId !== "string" || !/^(main|[a-f0-9-]{36})$/.test(value.chatId)) throw new HttpError(400, "Invalid chat ID.");
+  return value.chatId;
+}
+
 // Send API responses without exposing stack traces or enabling cross-origin requests.
 function json(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -73,7 +82,7 @@ async function screenshot(projectDir: string, name: string, res: ServerResponse)
 }
 
 // Start the local review UI and its feedback and event endpoints.
-export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported, authorize, connections, onConnectionChanged }: Options): Promise<{ url: string; close(): Promise<void> }> {
+export async function startReviewServer({ store, projectDir, port = 3030, references, onReferenceImported, authorize, connections, onConnectionChanged, memoryFile }: Options): Promise<{ url: string; close(): Promise<void> }> {
   const streams = new Set<ServerResponse>();
   let boundPort = port;
   const server = createServer((req, res) => {
@@ -93,7 +102,27 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         res.end(reviewPage);
       } else if (req.method === "GET" && url.pathname === "/api/state") {
-        json(res, 200, store.snapshot());
+        json(res, 200, store.snapshot(url.searchParams.get("chatId") ?? undefined));
+      } else if (req.method === "POST" && url.pathname === "/chats") {
+        const value = await readJson(req) as Record<string, unknown>;
+        if (value?.action === "create" && store.createChat) json(res, 201, store.createChat());
+        else if (value?.action === "update" && store.updateChat && typeof value.id === "string") {
+          json(res, 200, store.updateChat(value.id, { ...(value.title !== undefined ? { title: value.title as string } : {}), ...(value.archived !== undefined ? { archived: value.archived as boolean } : {}) }));
+        } else throw new HttpError(400, "Choose a chat action.");
+      } else if (req.method === "GET" && url.pathname === "/api/memory") {
+        const memory = new PreferenceStore(memoryFile);
+        try { json(res, 200, { preferences: memory.list(projectDir) }); } finally { memory.close(); }
+      } else if (req.method === "POST" && url.pathname === "/memory") {
+        const value = await readJson(req) as Record<string, unknown>;
+        const memory = new PreferenceStore(memoryFile);
+        try {
+          if (value?.action === "forget" && typeof value.id === "string") { memory.forget(projectDir, value.id); json(res, 200, { forgotten: true }); }
+          else if (value?.action === "save") {
+            const chatId = requestChat(value) ?? "main";
+            store.snapshot(chatId);
+            json(res, 200, memory.save(projectDir, { id: value.id as string | undefined, scope: value.scope as "global" | "project", text: value.text as string, sourceChat: chatId }));
+          } else throw new HttpError(400, "Choose a memory action.");
+        } finally { memory.close(); }
       } else if (req.method === "GET" && url.pathname === "/api/connections") {
         if (!connections) throw new HttpError(503, "Connections are unavailable.");
         json(res, 200, connections.list());
@@ -104,7 +133,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
           || !["start", "complete", "projects", "select", "signout"].includes(value.action as string)) throw new HttpError(400, "Choose a provider and login action.");
         const beforeSave = () => {
           const state = store.snapshot();
-          if (state.busy && !state.question) throw new HttpError(409, "Wait for the active run or cancel it before changing authorization.");
+          if (state.busy && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing authorization.");
         };
         beforeSave();
         const provider = value.provider as "supabase" | "vercel";
@@ -125,7 +154,7 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         if (!value || !["supabase", "vercel"].includes(value.provider as string) || !["save", "validate", "remove", "acknowledge", "share-production"].includes(value.action as string)) throw new HttpError(400, "Choose a connection provider and action.");
         const provider = value.provider as "supabase" | "vercel";
         const state = store.snapshot();
-        if (value.action !== "validate" && state.busy && !state.question) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
+        if (value.action !== "validate" && state.busy && !state.question && !state.questionChatId) throw new HttpError(409, "Wait for the active run or cancel it before changing connections.");
         if (value.action === "save") connections.save(provider, value);
         if (value.action === "remove") connections.remove(provider);
         if (value.action === "share-production") {
@@ -161,14 +190,23 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         const value = await readJson(req, 32_768) as Record<string, unknown>;
         if (!value || typeof value.text !== "string" || !value.text.trim() || value.text.length > 4000) throw new HttpError(400, "Requests must contain 1–4000 characters.");
         if (value.text.trim().startsWith("/")) throw new HttpError(400, "Use workspace controls for actions.");
-        json(res, 202, { queued: store.queueMessage(value.text.trim()) });
+        const chatId = requestChat(value) ?? "main";
+        const state = store.snapshot(chatId);
+        if (state.chats?.find(chat => chat.id === chatId)?.archived) throw new HttpError(409, "Restore the archived chat before sending messages.");
+        const remember = value.text.trim().match(/^remember (?:for (all projects|this project):|that )\s*(.+)$/is);
+        if (remember && !remember[2]!.endsWith("?")) {
+          const memory = new PreferenceStore(memoryFile);
+          try { memory.save(projectDir, { scope: remember[1] === "all projects" ? "global" : "project", text: remember[2]!, sourceChat: chatId }); }
+          finally { memory.close(); }
+        }
+        json(res, 202, { queued: store.queueMessage(value.text.trim(), requestChat(value)) });
       } else if (req.method === "POST" && url.pathname === "/answers") {
         const value = await readJson(req, 32_768) as Record<string, unknown>;
         if (!value || typeof value.id !== "string" || typeof value.text !== "string" || value.text.length > 4000) throw new HttpError(400, "Provide a question ID and an answer of up to 4000 characters.");
-        const question = store.snapshot().question;
+        const question = store.snapshot(requestChat(value)).question;
         if (!store.answer || question?.id !== value.id) throw new HttpError(409, "This question is no longer waiting for an answer. Refresh and answer the current question.");
         if (["approval", "confirmation"].includes(question.kind) && !value.text.trim()) throw new HttpError(400, "Choose an explicit answer or enter a correction.");
-        store.answer(value.id, value.text);
+        store.answer(value.id, value.text, requestChat(value));
         json(res, 200, { answered: true });
       } else if (req.method === "POST" && url.pathname === "/actions") {
         const value = await readJson(req) as Record<string, unknown>;
@@ -176,13 +214,13 @@ export async function startReviewServer({ store, projectDir, port = 3030, refere
         if (!value || typeof value.action !== "string" || !allowed.includes(value.action)) throw new HttpError(400, "Unknown workspace action.");
         if (!store.action) throw new HttpError(503, "Workspace controls are unavailable.");
         if (store.snapshot().busy || store.snapshot().question) throw new HttpError(409, "Answer the pending question, wait for the run, or cancel it first.");
-        store.action(value.action as WorkspaceAction);
+        store.action(value.action as WorkspaceAction, requestChat(value));
         json(res, 202, { queued: true });
       } else if (req.method === "POST" && url.pathname === "/feedback") {
         const value = await readJson(req);
         const text = value && typeof value === "object" && "text" in value ? value.text : undefined;
         if (typeof text !== "string" || !text.trim() || text.length > 4000) throw new HttpError(400, "Feedback must contain 1–4000 characters.");
-        json(res, 202, { queued: store.queueFeedback(text.trim()) });
+        json(res, 202, { queued: (value as Record<string, unknown>).chatId === undefined ? store.queueFeedback(text.trim()) : store.queueFeedback(text.trim(), requestChat(value as Record<string, unknown>)) });
       } else if (req.method === "POST" && url.pathname === "/references") {
         if (!references) throw new HttpError(503, "Reference imports are unavailable.");
         const value = await readJson(req, 7 * 1024 * 1024);

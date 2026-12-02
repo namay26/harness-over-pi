@@ -67,6 +67,8 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
   const text = message.trim();
   const resume = RESUME.includes(text.toLowerCase());
 
+  const chatId = execution?.chatId ?? "main";
+  if (resume && (state.chatId ?? "main") !== chatId) throw new Error("Continue belongs to another chat. Open that chat, or send a new request here.");
   const before = state.stage;
   if (!resume) {
     const previous = loadSpec(deps.dir);
@@ -98,6 +100,7 @@ export async function handleMessage(deps: Deps, message: string): Promise<void> 
       return;
     }
   } else {
+    state.chatId = chatId;
     state.messages.push(text);
     state.stage = "spec";
     saveState(deps.dir, state);

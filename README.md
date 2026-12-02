@@ -186,6 +186,14 @@ For Vercel, save an existing project and token in Connections, or use legacy hos
 
 See [Supabase/Vercel setup](docs/supabase-vercel.md) and [Vercel adapter details](src/deploy/VERCEL.md). Account/project creation, dedicated hosted OAuth integrations and social-provider provisioning are deferred. Local provider login is available through Connections. Live Supabase/Vercel validation requires operator credentials; local tests do not publish anything.
 
+## Chats and shared preferences
+
+The left sidebar supports multiple chats within one project: create, switch, rename, archive and restore. Source, connections, approved requirements, preview and deployment are shared; messages, planning drafts, role histories and context checkpoints are chat-scoped. Project work stays serialized. Approvals are visible and answerable only in the originating chat; the sidebar links to background work that needs attention.
+
+Use **Memory & preferences** to save, edit or forget explicit preferences for this project or all local projects. `Remember for all projects: prefer concise explanations` saves a global preference; `Remember for this project: use teal accents` and `Remember that …` save project preferences. This does not infer preferences automatically or promote learned guidance without evaluation.
+
+Preferences live in ignored `.harness/memory/preferences.sqlite`, outside generated workspaces. Before each agent prompt, the harness loads bounded relevant preferences, this chat's checkpoint, recent messages and matching earlier excerpts, and records preference identities used by the run. Pi still handles automatic model-history compaction; structured checkpoints are saved before compaction and after run attempts. See [chat and memory details](docs/chats-and-memory.md).
+
 ## Learning from outcomes
 
 Each execution attempt records its category, policy/route, exposed and used tools, verification results, repair rounds, runtime, model requests, available token usage, and cost source. Measurements persist in the project SQLite database as events arrive; crash recovery records interrupted attempts without inventing success. Costs are provider-reported when supported or catalog estimates when supplied by Pi. Missing/partial usage stays unknown. These figures cover observed model calls, not an entire hosting or tool-provider bill.

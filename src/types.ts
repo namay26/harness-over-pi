@@ -80,6 +80,7 @@ export interface Result {
 export type Stage = "spec" | "approval" | "build" | "checks" | "verify" | "done";
 
 export interface State {
+  chatId?: string;
   runId?: string;
   task?: TaskDecision;
   failure?: FailureDecision;
